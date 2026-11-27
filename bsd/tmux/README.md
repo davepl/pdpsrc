@@ -235,6 +235,13 @@ does not enable it.
 
 History and copy mode in this profile:
 
+- F1 to F4, with no prefix, switch the client to the first four sessions in
+  the order `list-sessions` shows them. The keys arrive as the VT100 PF
+  sequences (`ESC O P` to `ESC O S`), which the `vt100`, `vt102` and `xterm`
+  entries in 2.11BSD's `/etc/termcap` describe as `k1` to `k4`. A key whose
+  session does not exist does nothing, and the keys are not passed to the
+  program in the window. A `bind-key -n` binding for one of them takes
+  precedence. Tested natively with two sessions on November 27, 2026.
 - `C-b [` (or `C-b` PageUp) enters copy mode: page and scroll through the
   window's history, search it, select, and copy. `C-b ]` pastes.
 - A window keeps its last 480 rows. Twelve windows can have history at once;

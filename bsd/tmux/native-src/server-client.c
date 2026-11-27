@@ -49,6 +49,10 @@ void printflike2 server_client_msg_error(struct cmd_ctx *, const char *, ...);
 void printflike2 server_client_msg_print(struct cmd_ctx *, const char *, ...);
 void printflike2 server_client_msg_info(struct cmd_ctx *, const char *, ...);
 
+#ifdef TMUX_MILESTONE
+void	server_client_session_key(struct client *, u_int);
+#endif
+
 #ifdef TMUX_NATIVE_211BSD
 static int server_client_open_tty(struct msg_identify_data *);
 static void server_client_identify_error(struct client *, const char *);
@@ -267,6 +271,29 @@ server_client_loop(void)
 	}
 }
 
+#ifdef TMUX_MILESTONE
+/*
+ * F1 to F4 switch the client to the session in slot 0 to 3, the order
+ * list-sessions shows. The milestone profile has no switch-client command to
+ * bind them to. An empty slot or the current session leaves things as they
+ * are.
+ */
+void
+server_client_session_key(struct client *c, u_int idx)
+{
+	struct session	*s;
+
+	if (idx >= ARRAY_LENGTH(&sessions))
+		return;
+	s = ARRAY_ITEM(&sessions, idx);
+	if (s == NULL || s == c->session)
+		return;
+	c->session = s;
+	recalculate_sizes();
+	server_redraw_client(c);
+}
+#endif
+
 /* Handle data input or output from client. */
 void
 server_client_handle_data(struct client *c)
@@ -347,10 +374,15 @@ server_client_handle_data(struct client *c)
 				c->flags |= CLIENT_PREFIX;
 			else {
 				/* Try as a non-prefix key binding. */
-				if ((bd = key_bindings_lookup(key)) == NULL)
-					window_pane_key(wp, c, key);
-				else
+				if ((bd = key_bindings_lookup(key)) != NULL)
 					key_bindings_dispatch(bd, c);
+#ifdef TMUX_MILESTONE
+				else if (key >= KEYC_F1 && key <= KEYC_F4)
+					server_client_session_key(c,
+					    (u_int)(key - KEYC_F1));
+#endif
+				else
+					window_pane_key(wp, c, key);
 			}
 			continue;
 		}

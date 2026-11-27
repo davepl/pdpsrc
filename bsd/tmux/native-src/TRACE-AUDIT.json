@@ -1023,10 +1023,10 @@
       "preserved_declarations": []
     },
     "server-client.c": {
-      "source_sha256": "cfb18c75bdea564ceec64a6fef7f461024149a61d4163f99ca21ec3264a2cca0",
+      "source_sha256": "3a2bbbd8670191876b556de5316cbb9347a84b1620a17c9a27003ebc1c529da7",
       "removed_calls": [
         {
-          "line": 98,
+          "line": 102,
           "name": "log_debug",
           "literal_payload_bytes": 13,
           "literal_tokens": 1,
@@ -1034,7 +1034,7 @@
           "hazards": []
         },
         {
-          "line": 111,
+          "line": 115,
           "name": "log_debug",
           "literal_payload_bytes": 14,
           "literal_tokens": 1,
@@ -1042,7 +1042,7 @@
           "hazards": []
         },
         {
-          "line": 560,
+          "line": 592,
           "name": "log_debug",
           "literal_payload_bytes": 21,
           "literal_tokens": 1,
