@@ -275,19 +275,52 @@ server_client_loop(void)
 /*
  * F1 to F4 switch the client to the session in slot 0 to 3, the order
  * list-sessions shows. The milestone profile has no switch-client command to
- * bind them to. An empty slot or the current session leaves things as they
- * are.
+ * bind them to. The key one past the last session creates a session there, as
+ * new-session would from a key binding, and switches to it. A key further on,
+ * or the current session's own key, leaves things as they are.
  */
 void
 server_client_session_key(struct client *c, u_int idx)
 {
 	struct session	*s;
+	struct environ	 env;
+	char		*cmd, *cwd, *cause;
+	u_int		 sx, sy;
+	int		 widx;
 
-	if (idx >= ARRAY_LENGTH(&sessions))
+	s = NULL;
+	if (idx < ARRAY_LENGTH(&sessions))
+		s = ARRAY_ITEM(&sessions, idx);
+	if (s == NULL) {
+		/* Only the slot after an existing session may be created. */
+		if (idx == 0 || idx - 1 >= ARRAY_LENGTH(&sessions) ||
+		    ARRAY_ITEM(&sessions, idx - 1) == NULL)
+			return;
+
+		sx = c->tty.sx;
+		sy = c->tty.sy;
+		if (sy > 0 && options_get_number(&global_s_options, (&xstr[2063])))
+			sy--;
+		if (sx == 0)
+			sx = 1;
+		if (sy == 0)
+			sy = 1;
+		cmd = options_get_string(&global_s_options, (&xstr[1048]));
+		cwd = options_get_string(&global_s_options, (&xstr[1435]));
+		widx = -1 - options_get_number(&global_s_options, (&xstr[1718]));
+
+		environ_init(&env);
+		s = session_create(
+		    NULL, cmd, cwd, &env, NULL, widx, sx, sy, &cause);
+		environ_free(&env);
+		if (s == NULL) {
+			status_message_set(c, (&xstr[268]), cause);
+			xfree(cause);
+			return;
+		}
+	} else if (s == c->session)
 		return;
-	s = ARRAY_ITEM(&sessions, idx);
-	if (s == NULL || s == c->session)
-		return;
+
 	c->session = s;
 	recalculate_sizes();
 	server_redraw_client(c);

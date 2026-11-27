@@ -6,6 +6,9 @@ LINK_SCRIPT=../native/link-milestone.sh
 CC=../tools/cc211
 CFLAGS=-O -DTMUX_NATIVE_211BSD -DPDP11_NATIVE -I../native -I. -t01p -B../native/compiler/ -DTMUX_MILESTONE
 GROUPS=G01 G02 G03 G04 G05 G06 G07 G08 G09 G10 G11 G12 G13
+DESTDIR=
+BINDIR=/usr/bin
+LIBDIR=/usr/lib
 
 all: ${PROG}
 
@@ -65,6 +68,11 @@ ${PROG}: FORCE ../tools/ld211
 	/bin/sh ${LINK_SCRIPT}
 	cp ../native/tmux.msg tmux.msg
 	size ${PROG}
+
+install:
+	@test -f ${PROG} -a -f tmux.msg || { echo "${PROG} is not built: run make first"; exit 1; }
+	install -c -s -m 755 ${PROG} ${DESTDIR}${BINDIR}/${PROG}
+	install -c -m 444 tmux.msg ${DESTDIR}${LIBDIR}/tmux.msg
 
 clean-objects:
 	rm -f attributes.o buffer.o buffer-poll.o cfg.o client.o client-tty.o clock.o cmd.o

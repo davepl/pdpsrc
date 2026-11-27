@@ -93,7 +93,9 @@ def native_makefile(groups, all_objects, profile, flags):
     text += 'PROFILE=' + profile + '\nPROG=' + program + '\n'
     text += 'LINK_SCRIPT=../native/link-' + profile + '.sh\n'
     text += 'CC=' + CC + '\nCFLAGS=' + flags + '\n'
-    text += 'GROUPS=' + ' '.join(name for name, _ in groups) + '\n\n'
+    text += 'GROUPS=' + ' '.join(name for name, _ in groups) + '\n'
+    # /usr/local/bin is not on 2.11BSD's default login path; /usr/bin is.
+    text += 'DESTDIR=\nBINDIR=/usr/bin\nLIBDIR=/usr/lib\n\n'
     text += 'all: ${PROG}\n\n'
     text += '../tools/cc211:\n\tcd ../tools && make cc211\n\n'
     text += '../tools/ld211: ../tools/cc211\n\tcd ../tools && make ld211\n\n'
@@ -117,6 +119,14 @@ def native_makefile(groups, all_objects, profile, flags):
              '\t/bin/sh ${LINK_SCRIPT}\n'
              '\tcp ../native/tmux.msg tmux.msg\n'
              '\tsize ${PROG}\n\n')
+    # install copies what an earlier make built and never rebuilds, so it
+    # can run as root without compiling as root. The message file goes
+    # where the executable looks when it is started by bare name.
+    text += ('install:\n'
+             '\t@test -f ${PROG} -a -f tmux.msg || '
+             '{ echo "${PROG} is not built: run make first"; exit 1; }\n'
+             '\tinstall -c -s -m 755 ${PROG} ${DESTDIR}${BINDIR}/${PROG}\n'
+             '\tinstall -c -m 444 tmux.msg ${DESTDIR}${LIBDIR}/tmux.msg\n\n')
     # Remove both profiles' known objects in bounded commands. In particular,
     # do not pass a full wildcard expansion to an old exec with limited argv.
     text += 'clean-objects:\n'
@@ -127,10 +137,12 @@ def native_makefile(groups, all_objects, profile, flags):
 
 
 def root_makefile():
-    text = GENERATED + '\n'
-    for target in ['all', 'objects', 'sizes', 'G01', 'clean-objects', 'clean']:
+    text = GENERATED + '\nDESTDIR=\n'
+    for target in ['all', 'objects', 'sizes', 'G01', 'install', 'clean-objects', 'clean']:
         text += '\n' + target + ':\n'
-        text += '\tcd upstream && make -f ../Makefile.211bsd ' + target + '\n'
+        text += '\tcd upstream && make -f ../Makefile.211bsd ' + target
+        # The native make does not hand command-line macros to a sub-make.
+        text += ' DESTDIR=${DESTDIR}\n' if target == 'install' else '\n'
     return text
 
 
