@@ -1,0 +1,395 @@
+.\" tmux.1 for the 2.11BSD port: the commands and keys this build has.
+.\" The full upstream manual is upstream/tmux.1 (mdoc); this one uses the
+.\" -man macros that 2.11BSD's nroff has.
+.TH TMUX 1 "November 27, 2026"
+.UC 2
+.SH NAME
+tmux \- terminal multiplexer (2.11BSD build)
+.SH SYNOPSIS
+.B tmux
+[
+.B \-28quv
+] [
+.B \-f
+.I file
+] [
+.B \-L
+.I socket-name
+] [
+.B \-S
+.I socket-path
+] [
+.I command
+[
+.I flags
+] ]
+.SH DESCRIPTION
+.I Tmux
+runs several terminal sessions behind one terminal.
+A
+.I server
+holds the sessions; each session has one or more
+.I windows,
+and each window runs a shell or other command on its own pseudo terminal.
+A
+.I client
+attaches a terminal to a session and shows one window at a time, with a
+status line at the bottom.
+A client may detach and the session, with everything running in it, carries
+on; it can be attached again later, from the same or another terminal.
+.PP
+With no
+.I command,
+.I tmux
+runs
+.B new-session.
+The server starts with the first session and exits when the last one closes.
+.PP
+This is tmux 1.1 built for the PDP-11 under 2.11BSD.
+To fit in a 64K data space it has 28 of the original commands and no window
+panes; see COMMANDS and LIMITS.
+What is described here is what this build does.
+.SH OPTIONS
+.TP 12
+.B \-2
+Assume the terminal has 256 colours.
+.TP
+.B \-8
+Assume the terminal has 88 colours.
+.TP
+.BI \-f " file"
+Read commands from
+.I file
+when the server starts, instead of
+.I /etc/tmux.conf
+and
+.I ~/.tmux.conf.
+.TP
+.BI \-L " socket-name"
+Use the socket
+.I socket-name
+in the per-user directory instead of
+.I default.
+Each socket is a separate server.
+.TP
+.BI \-S " socket-path"
+Use the socket at the full path
+.I socket-path.
+.TP
+.B \-q
+Do not send messages for some informational events.
+.TP
+.B \-u
+Assume the terminal accepts UTF-8.
+.TP
+.B \-v
+Write a log to
+.I tmux-client-PID.log
+and
+.I tmux-server-PID.log
+in the current directory.
+.SH TERMINAL TYPE
+The terminal type in
+.B TERM
+must be able to clear the screen, address the cursor, scroll in reverse, and
+insert and delete lines and characters.
+In 2.11BSD's
+.I /etc/termcap
+the
+.B xterm
+entry has all of these and describes F1 to F4 as a PC terminal emulator
+sends them, so use:
+.PP
+.nf
+	TERM=xterm; export TERM		(sh, ksh)
+	setenv TERM xterm		(csh)
+.fi
+.PP
+.B ansi
+and
+.B vt100
+lack several of the required capabilities and
+.I tmux
+will not start on them.
+.B vt102
+defines the function keys differently, so the session keys below do not
+work with it.
+When the terminal type is not usable
+.I tmux
+says which capability is missing and suggests
+.B xterm.
+.PP
+A window is at most 80 columns by 24 lines including the status line,
+whatever the size of the terminal.
+.SH KEYS
+Keys typed at an attached client go to the program in the current window,
+except the session keys and the
+.I prefix
+key, control-B, written C-b.
+The key after C-b is a command to
+.I tmux:
+.PP
+.nf
+.ta 12n
+C-b c	create a window
+C-b n	next window
+C-b p	previous window
+C-b l	last window used
+C-b 0 ... 9	select window 0 to 9
+C-b ,	rename the current window
+C-b d	detach the client
+C-b [	enter copy mode (also C-b PageUp)
+C-b ]	paste the copied text
+C-b :	prompt for a tmux command
+C-b ?	list the key bindings
+C-b i	show information about the current window
+C-b r	redraw the client
+C-b C-b	send C-b itself to the program
+.fi
+.PP
+The function keys are session keys and need no prefix:
+.PP
+.nf
+.ta 12n
+F1	switch to the first session
+F2	switch to the second session
+F3	switch to the third session
+F4	switch to the fourth session
+.fi
+.PP
+The order is the one
+.B list-sessions
+shows.
+The key one past the last session creates a new session there and switches
+to it: with two sessions, F3 makes a third, and F4 does nothing until the
+third exists.
+The function keys are not passed to the program in the window.
+A key bound with
+.B "bind-key \-n"
+takes precedence over its session key.
+.SH COPY MODE
+C-b [ shows the window's history and lets text be copied.
+The keys are:
+.PP
+.nf
+.ta 22n
+arrows, C-b C-f C-n C-p	move the cursor
+C-a, C-e	start, end of line
+M-b, M-f	back, forward one word
+M-m	first non-blank of the line
+PageUp, M-v	previous page
+PageDown, C-v, space	next page
+M-Up, M-Down	half a page up, down
+C-Up, C-Down	scroll up, down one line
+M-R, M-r	top, middle line of the screen
+g	go to a line by number
+C-r, C-s	search backward, forward
+n	repeat the search
+C-space	start selecting
+C-g	clear the selection
+C-w, M-w	copy the selection and leave
+q, Escape, C-c	leave copy mode
+.fi
+.PP
+M-x means Escape followed by x.
+There is one paste buffer; C-b ] pastes it into the current window.
+.SH COMMANDS
+A command may be given on the
+.I tmux
+command line, typed at the C-b : prompt, or put in a configuration file.
+Several commands may be separated by a semicolon.
+The short name in parentheses may be used instead.
+A
+.I target-session
+is a session name or an unambiguous prefix of one; a
+.I target-window
+is
+.I session:window,
+where the window is a number or a name; a
+.I target-client
+is the client's terminal device.
+.TP 4
+\fBattach-session\fR [\fB\-d\fR] [\fB\-t\fR \fItarget-session\fR]  (attach)
+Attach this terminal to a session.
+.B \-d
+detaches any other clients of it.
+.TP
+\fBbind-key\fR [\fB\-cnr\fR] [\fB\-t\fR \fIkey-table\fR] \fIkey command\fR [\fIarguments\fR]  (bind)
+Bind
+.I key
+to
+.I command.
+The key follows the prefix unless
+.B \-n
+is given.
+.B \-r
+lets the key repeat without the prefix.
+.TP
+\fBcommand-prompt\fR [\fB\-t\fR \fItarget-client\fR] [\fB\-p\fR \fIprompts\fR] [\fItemplate\fR]
+Open the command prompt in the status line.
+.TP
+\fBcopy-mode\fR [\fB\-u\fR] [\fB\-t\fR \fItarget-pane\fR]
+Enter copy mode.
+.B \-u
+also scrolls up one page.
+.TP
+\fBdetach-client\fR [\fB\-t\fR \fItarget-client\fR]  (detach)
+Detach a client.
+.TP
+\fBdisplay-message\fR [\fB\-t\fR \fItarget-client\fR] [\fImessage\fR]  (display)
+Show a message in the status line.
+.TP
+\fBhas-session\fR [\fB\-t\fR \fItarget-session\fR]  (has)
+Exit with status 0 if the session exists and 1 if not.
+.TP
+.B kill-server
+Close every session and stop the server.
+.TP
+\fBkill-session\fR [\fB\-t\fR \fItarget-session\fR]
+Close a session and its windows.
+.TP
+\fBkill-window\fR [\fB\-t\fR \fItarget-window\fR]  (killw)
+Close a window.
+.TP
+\fBlast-window\fR [\fB\-t\fR \fItarget-session\fR]  (last)
+Select the window used before the current one.
+.TP
+\fBlist-clients\fR  (lsc)
+List the attached clients.
+.TP
+\fBlist-commands\fR  (lscm)
+List the commands this build has.
+.TP
+\fBlist-keys\fR [\fB\-t\fR \fIkey-table\fR]  (lsk)
+List the key bindings.
+.TP
+\fBlist-sessions\fR  (ls)
+List the sessions.
+A session's creation time is shown as a number of seconds.
+.TP
+\fBlist-windows\fR [\fB\-t\fR \fItarget-session\fR]  (lsw)
+List the windows of a session.
+.TP
+\fBnew-session\fR [\fB\-d\fR] [\fB\-n\fR \fIwindow-name\fR] [\fB\-s\fR \fIsession-name\fR] [\fIcommand\fR]  (new)
+Create a session with one window running
+.I command,
+or the user's shell, and attach to it unless
+.B \-d
+is given.
+.TP
+\fBnew-window\fR [\fB\-dk\fR] [\fB\-n\fR \fIwindow-name\fR] [\fB\-t\fR \fItarget-window\fR] [\fIcommand\fR]  (neww)
+Create a window.
+.B \-d
+leaves the current window selected;
+.B \-k
+replaces a window already at the target.
+.TP
+\fBnext-window\fR [\fB\-a\fR] [\fB\-t\fR \fItarget-session\fR]  (next)
+Select the next window;
+.B \-a
+the next one with an alert.
+.TP
+\fBpaste-buffer\fR [\fB\-dr\fR] [\fB\-t\fR \fItarget-window\fR]  (pasteb)
+Paste the copied text into a window.
+.B \-d
+then discards it;
+.B \-r
+leaves newlines as they are.
+.TP
+\fBprevious-window\fR [\fB\-a\fR] [\fB\-t\fR \fItarget-session\fR]  (prev)
+Select the previous window.
+.TP
+\fBrefresh-client\fR [\fB\-t\fR \fItarget-client\fR]  (refresh)
+Redraw a client.
+.TP
+\fBrename-session\fR [\fB\-t\fR \fItarget-session\fR] \fInew-name\fR  (rename)
+Rename a session.
+.TP
+\fBrename-window\fR [\fB\-t\fR \fItarget-window\fR] \fInew-name\fR  (renamew)
+Rename a window.
+.TP
+\fBselect-window\fR [\fB\-t\fR \fItarget-window\fR]  (selectw)
+Select a window.
+.TP
+\fBsend-keys\fR [\fB\-t\fR \fItarget-pane\fR] \fIkey\fR ...  (send)
+Send keys to a window as if they were typed.
+.TP
+\fBsend-prefix\fR [\fB\-t\fR \fItarget-pane\fR]
+Send the prefix key to a window.
+.TP
+\fBunbind-key\fR [\fB\-cn\fR] [\fB\-t\fR \fIkey-table\fR] \fIkey\fR  (unbind)
+Remove a key binding.
+.SH LIMITS
+These follow from the PDP-11's address space.
+.PP
+A window has no panes and cannot be split.
+There are no commands to set options, so the prefix key, the status line
+and the other settings keep their built-in values.
+.PP
+A window is at most 80 columns by 24 lines.
+.PP
+A window keeps its last 480 lines of history.
+Twelve windows can have history at once; further windows work without it.
+History keeps the characters of a line but not their colours or attributes.
+.PP
+A copy holds at most 2048 bytes, and there is one paste buffer.
+.PP
+Four sessions of one window each is the most that has been run together.
+The server stops if it runs out of memory.
+.PP
+A client can attach only from a terminal that the user who started the
+server may open: in practice, log in as that user.
+.SH FILES
+.ta 26n
+.nf
+/usr/bin/tmux	the program
+/usr/lib/tmux.msg	text of its error messages
+/etc/tmux.conf	commands read when a server starts
+~/.tmux.conf	commands read after those
+/tmp/tmux-UID/default	default server socket
+.fi
+.PP
+.I Tmux.msg
+must come from the same build as the program.
+Without it, or with one from another build, errors are reported by number.
+A configuration file may use only the commands listed above.
+.SH ENVIRONMENT
+.TP 14
+.B TERM
+Terminal type; see TERMINAL TYPE.
+.TP
+.B TMUX
+Set inside a session to the server's socket, and used to find the server
+when no
+.B \-L
+or
+.B \-S
+is given.
+.TP
+.B TMUX_MSGFILE
+Full path of the message file, in place of
+.I /usr/lib/tmux.msg.
+.TP
+.B SHELL
+The shell a new window runs.
+.SH DIAGNOSTICS
+.TP
+open terminal failed: terminal does not support ...
+The terminal type in
+.B TERM
+lacks a capability
+.I tmux
+needs.
+Set
+.B TERM
+to
+.B xterm.
+.TP
+[lost server]
+The server stopped, usually because it ran out of memory.
+.TP
+[detached]
+The client was detached; the session is still running.
+.SH AUTHORS
+Tmux was written by Nicholas Marriott.
+The 2.11BSD port is by David W Plummer.

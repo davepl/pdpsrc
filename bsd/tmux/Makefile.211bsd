@@ -9,6 +9,8 @@ GROUPS=G01 G02 G03 G04 G05 G06 G07 G08 G09 G10 G11 G12 G13
 DESTDIR=
 BINDIR=/usr/bin
 LIBDIR=/usr/lib
+MANDIR=/usr/man/cat1
+MANROFF=/usr/man/manroff
 
 all: ${PROG}
 
@@ -67,12 +69,14 @@ ${PROG}: FORCE ../tools/ld211
 	make -f ../Makefile.211bsd objects
 	/bin/sh ${LINK_SCRIPT}
 	cp ../native/tmux.msg tmux.msg
+	${MANROFF} ../native/tmux.1 > tmux.0
 	size ${PROG}
 
 install:
-	@test -f ${PROG} -a -f tmux.msg || { echo "${PROG} is not built: run make first"; exit 1; }
+	@test -f ${PROG} -a -f tmux.msg -a -f tmux.0 || { echo "${PROG} is not built: run make first"; exit 1; }
 	install -c -s -m 755 ${PROG} ${DESTDIR}${BINDIR}/${PROG}
 	install -c -m 444 tmux.msg ${DESTDIR}${LIBDIR}/tmux.msg
+	install -c -m 444 tmux.0 ${DESTDIR}${MANDIR}/tmux.0
 
 clean-objects:
 	rm -f attributes.o buffer.o buffer-poll.o cfg.o client.o client-tty.o clock.o cmd.o
@@ -96,6 +100,6 @@ clean-objects:
 	rm -f ../native/getcwd.o ../native/termios.o ../native/forkpty.o ../native/terminfo.o ../native/protocol-check.o ../native/libc.o ../native/line-reader.o ../native/xstr.o
 
 clean: clean-objects
-	rm -f ${PROG}
+	rm -f ${PROG} tmux.0
 
 FORCE:

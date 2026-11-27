@@ -432,6 +432,18 @@ tty_term_find(char *name, int fd, const char *overrides, char **cause)
 	return (term);
 
 failed_terminal:
+#ifdef TMUX_NATIVE_211BSD
+	/*
+	 * In 2.11BSD's termcap the xterm entry has every capability checked
+	 * above; ansi and vt100 do not.
+	 */
+	if (strcmp(name, "xterm") != 0) {
+		s = *cause;
+		xasprintf(cause,
+		    "%s\nTerminal suggestion: TERM=xterm; export TERM", s);
+		xfree(s);
+	}
+#endif
 	tty_term_free(term);
 	return (NULL);
 }
