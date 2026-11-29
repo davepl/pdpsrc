@@ -35,7 +35,7 @@ install:
 				${INSTALL} -c -m 644 upstream/language.dat "${DESTDIR}${BINDIR}/language.dat" || exit 1; \
 			fi; \
 			${INSTALL} -c -m 755 "$$exe" "${DESTDIR}${BINDIR}/links" || exit 1; \
-		else echo "links not built; skipped"; fi'
+		else echo "Missing $$exe; build Links before installing" >&2; exit 1; fi'
 
 native-test: native
 	sh tests/native-smoke.sh ${TEST_HTTP_BASE}

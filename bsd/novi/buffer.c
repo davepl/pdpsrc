@@ -43,18 +43,27 @@ putone(int fd, int ch)
 }
 
 static int
-popone(int fd, off_t *len)
+peekone(int fd, off_t len)
 {
 	unsigned char c;
 
-	if (*len == 0)
+	if (len == 0)
 		return -1;
-	if (lseek(fd, *len - 1, L_SET) < 0)
+	if (lseek(fd, len - 1, L_SET) < 0)
 		return -1;
 	if (read(fd, (char *)&c, 1) != 1)
 		return -1;
-	--*len;
 	return (int)c;
+}
+
+/* Logical lengths determine valid data. Release scratch space one disk
+ * block at a time after a successful edit or cursor move. */
+static void
+dropone(int fd, off_t *length)
+{
+	--*length;
+	if ((*length & 1023L) == 0)
+		(void)ftruncate(fd, *length);
 }
 
 int
@@ -182,9 +191,10 @@ buf_backspace(struct buffer *b)
 {
 	int ch;
 
-	ch = popone(b->left, &b->nleft);
+	ch = peekone(b->left, b->nleft);
 	if (ch < 0)
 		return -1;
+	dropone(b->left, &b->nleft);
 	b->changed = 1;
 	uncache(b);
 	return ch;
@@ -195,9 +205,10 @@ buf_delete(struct buffer *b)
 {
 	int ch;
 
-	ch = popone(b->right, &b->nright);
+	ch = peekone(b->right, b->nright);
 	if (ch < 0)
 		return -1;
+	dropone(b->right, &b->nright);
 	b->changed = 1;
 	uncache(b);
 	return ch;
@@ -208,12 +219,12 @@ buf_left(struct buffer *b)
 {
 	int ch;
 
-	ch = buf_get(b, b->nleft - 1);
+	ch = peekone(b->left, b->nleft);
 	if (ch < 0)
 		return -1;
 	if (lseek(b->right, b->nright, L_SET) < 0 || putone(b->right, ch) < 0)
 		return -1;
-	--b->nleft;
+	dropone(b->left, &b->nleft);
 	++b->nright;
 	uncache(b);
 	return 0;
@@ -224,12 +235,12 @@ buf_right(struct buffer *b)
 {
 	int ch;
 
-	ch = buf_get(b, b->nleft);
+	ch = peekone(b->right, b->nright);
 	if (ch < 0)
 		return -1;
 	if (lseek(b->left, b->nleft, L_SET) < 0 || putone(b->left, ch) < 0)
 		return -1;
-	--b->nright;
+	dropone(b->right, &b->nright);
 	++b->nleft;
 	uncache(b);
 	return 0;

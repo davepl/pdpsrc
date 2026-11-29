@@ -163,3 +163,12 @@ ln -s Makefile.linux Makefile
 make depend
 make
 ```
+### Minerva builds with the system ANSI compiler
+
+Minerva's libc uses a different stdio ABI from the preserved Mentec compiler objects. In a clean source directory, the system compiler can build the shell with the same stack-prefault runtime:
+
+    ln -s Makefile.2bsd Makefile
+    (cd native-tools && make crt0-stack.o csv-stack.o)
+    make CRT='native-tools/crt0-stack.o native-tools/csv-stack.o' ksh
+    make ksh.0
+    ./ksh mentec-tests.ksh

@@ -128,3 +128,17 @@ The default package repository is `http://pdp1173.com/dpak`. For a different mir
 After installing a package, run `man -M /usr/local/man novi` (substitute the command name). Preformatted pages are included for the native manual reader. For the NFS server use `man -M /usr/local/man nfsd`. Installation places the daemon at `/usr/local/sbin/nfsd`. Choose and configure exports before starting it. The packaged shell is available at `/usr/local/bin/ksh`.
 
 Run `dpak update` before looking for newly published packages. Use `dpak search` to see the current catalog and `dpak files name` to see exactly where a package installed its programs and manuals.
+
+### Rebuilding the five native packages
+
+Build in a separate copy of the repository on the PDP. Retain the `bsd/` directory structure and its shared `pdp11_unistd.h`. In `dry/` run `cc -O -DBSD211 -o dry dry.c` and `cc -O -o dry29 dry29.c`. Use the Minerva or Mentec instructions in [the ksh README](../ksh/README.md) to build both the shell and its manual. In `links/` run `make native` and `sh tests/native-smoke.sh`. In `nfsd/` run `make` with its default compiler flags. In `novi/` run `make` and `make test`.
+
+On the release host, copy the native build products back into their project subdirectories. With Python 3, mandoc, OpenSSL and Git available, stage a copy of the current repository and run:
+
+```sh
+python3 tools/publish-ports.py --build /path/to/native/bsd --repo /path/to/staging \
+    --key /private/path/repository.pem dry ksh links nfsd novi
+python3 tools/deploy-caddy.py /path/to/staging
+```
+
+The binary packages include the source and formatted manual pages. The Links source download is a companion archive named `links-1.0.12-src.tar`. Extract it, then unpack the enclosed `links-source.tar.gz` on a modern host.

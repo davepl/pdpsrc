@@ -22,7 +22,7 @@ fail(char *name, int got, int expected)
 int
 main(void)
 {
-	struct key_test tests[] = {
+	static struct key_test tests[] = {
 		{ "\033[H", 3, KEY_HOME },
 		{ "\033OH", 3, KEY_HOME },
 		{ "\033[1~", 4, KEY_HOME },
@@ -41,7 +41,7 @@ main(void)
 		{ "\033[I", 3, KEY_PGUP },
 		{ "\033[G", 3, KEY_PGDN }
 	};
-	char *names[] = {
+	static char *names[] = {
 		"CSI Home", "SS3 Home", "Home 1", "Home 7",
 		"CSI End", "SS3 End", "End 4", "End 8",
 		"Insert", "Page Up", "Page Down",

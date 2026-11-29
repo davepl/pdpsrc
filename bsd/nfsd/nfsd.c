@@ -222,17 +222,17 @@ readexports()
 						g = strchr(w, ':');
 						if (g)
 							*g++ = 0;
-						if ((g && number(g, 65535L) < 0) ||
-						    (*w >= '0' && *w <= '9' && number(w, 65535L) < 0)) {
+						if ((g && number(g, 65534L) < 0) ||
+						    (*w >= '0' && *w <= '9' && number(w, 65534L) < 0)) {
 							bad = 1;
 						} else if (*w >= '0' && *w <= '9') {
-							ex->mapuid = number(w, 65535L);
+							ex->mapuid = number(w, 65534L);
 							ex->mapgid = g ?
-							    number(g, 65535L) : NOBODY;
+							    number(g, 65534L) : NOBODY;
 						} else if ((pw = getpwnam(w))) {
 							ex->mapuid = pw->pw_uid;
 							ex->mapgid = g ?
-							    number(g, 65535L) : pw->pw_gid;
+							    number(g, 65534L) : pw->pw_gid;
 						} else {
 							syslog(LOG_ERR,
 					    "%s line %d: no user %s",
@@ -485,8 +485,10 @@ rpc_serve(a, r)
 		n = (unsigned)xget32(&c);
 		if (c.err || n > 16)
 			return 0;
-		for (i = 0; i < n; i++)
+		for (i = 0; i < n; i++) {
 			rq.grp[i] = xget32(&c);
+			if (rq.grp[i] >= 65535UL) rq.grp[i] = NOBODY;
+		}
 		if (c.err)
 			return 0;
 		rq.ngrp = n;

@@ -4,6 +4,8 @@
  * process currently has.
  */
 #include "nfsd.h"
+#include <sys/param.h>
+#include <syslog.h>
 
 static struct fhent fhtab[NFH];
 u32 fh_err;
@@ -460,6 +462,15 @@ static unsigned cuid, cgid;
 static int cng;
 static unsigned cgrp[16];
 
+/* Continuing after a failed identity change could serve the next
+ * request with the previous caller's credentials. */
+static void
+cred_failure()
+{
+	syslog(LOG_ERR, "cannot set NFS credentials: %m");
+	_exit(1);
+}
+
 void
 cred_init()
 {
@@ -477,6 +488,9 @@ cred_become(uid, gid, ng, grp)
 	gid_t g[17];
 	int i, same;
 
+#ifdef NGROUPS
+	if (ng >= NGROUPS) ng = NGROUPS - 1;
+#endif
 	if (ng > 15)
 		ng = 15;
 	same = uid == cuid && gid == cgid && ng == cng;
@@ -497,11 +511,9 @@ cred_become(uid, gid, ng, grp)
 	}
 	if (!isroot)
 		return;
-	(void)seteuid(0);
-	(void)setgroups(ng + 1, g);
-	(void)setegid(gid);
-	if (uid)
-		(void)seteuid(uid);
+	if (seteuid(0) < 0 || setgroups(ng + 1, g) < 0 ||
+	    setegid(gid) < 0 || (uid && seteuid(uid) < 0))
+		cred_failure();
 }
 
 void
@@ -510,7 +522,7 @@ cred_set(ex)
 {
 	if (ex->flags & EX_MAPALL)
 		cred_become(ex->mapuid, ex->mapgid, 0, (u32 *)0);
-	else if (rq.uid > 65535UL || rq.gid > 65535UL ||
+	else if (rq.uid >= 65535UL || rq.gid >= 65535UL ||
 	    (rq.uid == 0 && !(ex->flags & EX_ROOT)))
 		cred_become(NOBODY, NOBODY, 0, (u32 *)0);
 	else
@@ -521,15 +533,15 @@ cred_set(ex)
 void
 cred_root()
 {
-	if (isroot && cuid)
-		(void)seteuid(0);
+	if (isroot && cuid && seteuid(0) < 0)
+		cred_failure();
 }
 
 void
 cred_user()
 {
-	if (isroot && cuid)
-		(void)seteuid(cuid);
+	if (isroot && cuid && seteuid(cuid) < 0)
+		cred_failure();
 }
 
 unsigned
