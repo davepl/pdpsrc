@@ -1,0 +1,49 @@
+name: Test dpak FTP mirror
+on:
+  push:
+    paths:
+      - bsd/dpak/tools/deploy-vps.py
+      - .github/workflows/dpak-ftp-smoke.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ftp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install and test an IPv4 loopback mirror
+        run: |
+          sudo python3 - <<'PY'
+          import ftplib
+          import importlib.util
+          import io
+
+          spec = importlib.util.spec_from_file_location("mirror", "bsd/dpak/tools/deploy-vps.py")
+          mirror = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mirror)
+          # Exercise Ubuntu's actual systemd and vsftpd without publishing the runner.
+          mirror.SOCKET_UNIT = mirror.SOCKET_UNIT.replace("0.0.0.0:21", "127.0.0.1:21")
+          mirror.configure("127.0.0.1", preflight=True)
+          mirror.configure("127.0.0.1", preflight=False)
+          release = mirror.CURRENT.resolve(strict=True)
+          mirror.configure("127.0.0.1", preflight=False)
+          assert release == mirror.CURRENT.resolve(strict=True), "duplicate release on redeploy"
+          with ftplib.FTP("127.0.0.1", timeout=15) as ftp:
+              ftp.login()
+              try:
+                  ftp.storbinary("STOR dpak-upload-test", io.BytesIO(b"test"))
+              except ftplib.error_perm as error:
+                  if str(error)[:3] not in {"500", "502", "550"}:
+                      raise
+              else:
+                  raise RuntimeError("anonymous FTP upload succeeded")
+          PY
+      - name: Show FTP diagnostics on failure
+        if: failure()
+        run: sudo journalctl --no-pager -u 'dpak-ftp*' --since '15 minutes ago'
