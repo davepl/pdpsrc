@@ -783,7 +783,7 @@ char **argv;
     if (argc != 2) return 1;
     if (dp_fetch(argv[1], file, file, 53248L)) return 1;
     if (dp_sha256(file, actual) ||
-        strcmp(actual, "99de6f1904d18131448ff5646f66a47213f58455633b9fbc85cc8bf881a32770")) {
+        strcmp(actual, "7fde824813ecce18434866c48d58f49bff44ce3c7701a2dccfad9ffcdbe5a61c")) {
         fprintf(stderr, "dpak: bootstrap SHA-256 mismatch; installation stopped.\n");
         return 1;
     }

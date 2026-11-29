@@ -12,7 +12,7 @@
 #include "net.h"
 
 #ifndef DPAK_VERSION
-#define DPAK_VERSION "1.1"
+#define DPAK_VERSION "1.2"
 #endif
 extern int selfup();
 
@@ -219,7 +219,7 @@ char *cmd, *name;
     if (!fp) return trouble("run dpak update first",indexpath);
     while ((n = record(fp)) == 1)
         if (contains(col[0],name) || contains(col[6],name))
-            printf("%s\t%s\t%s\n",col[0],col[1],col[6]);
+            printf("%-10s %-6s %s\n",col[0],col[1],col[6]);
     fclose(fp);
     return n;
 }
@@ -361,8 +361,8 @@ char **argv;
     }
     if (!strcmp(cmd,"update") || !strcmp(cmd,"upgrade") || (stat(indexpath,&st) && errno == ENOENT))
         n = refresh();
-    if (!n && (!strcmp(cmd,"upgrade") || !strcmp(cmd,"install"))) {
-        int check = !strcmp(cmd,"upgrade");
+    if (!n) {
+        int check = strcmp(cmd,"install") != 0;
         for (i=2; i<argc; i++) if (!strcmp(argv[i],"dpak")) check=1;
         if (check) {
             i=lookup("dpak");

@@ -14,7 +14,7 @@ bsd = tools.parents[1]
 ports = {
     "dry": ("2.2.1", "Dhrystone 2.2 benchmark and integer-only dry29 variant"),
     "ksh": ("5.2.14", "PD Korn shell with job control and command-line editing"),
-    "links": ("1.0.12", "Links 1.00pre12 HTTP and local HTML browser for split-I/D PDP11"),
+    "links": ("1.0.12", "HTTP and local HTML browser for split-I/D PDP-11s"),
     "nfsd": ("1.0", "NFSv3 server with MOUNT and portmapper"),
     "novi": ("1.0", "Disk-backed full-screen editor for VT100 terminals"),
     "sudo": ("1.0", "Run a command as another user (wheel members only)"),

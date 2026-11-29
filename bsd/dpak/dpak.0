@@ -10,7 +10,8 @@ SYNOPSIS
      dpak install name ... | remove name ...
 
 DESCRIPTION
-     update fetches and authenticates the catalog. install checks each
+     update refreshes the signed catalog and upgrades dpak when a newer
+     client is available. install checks each
      archive against the catalog and installs dependencies first. The
      first install fetches a catalog if necessary. upgrade refreshes
      the catalog, upgrades dpak first, then upgrades installed packages.

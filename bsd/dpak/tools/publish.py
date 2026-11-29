@@ -95,7 +95,7 @@ def publish(args):
     require(len(deps) <= 255, "dependencies exceed 255 bytes")
     require(re.fullmatch(r"[ -~]{1,255}", args.summary), "summary must be printable ASCII (1..255)")
     require(len(args.summary) <= 63 and
-            len(f"{args.name}\t{args.version}\t{args.summary}".expandtabs(8)) <= 79,
+            len(f"{args.name:<10} {args.version:<6} {args.summary}") <= 79,
             "summary must fit in a single 80-column search result")
     base = args.name + "-" + args.version
     archive = base + (".bin" if args.name == "dpak" else ".tar")
