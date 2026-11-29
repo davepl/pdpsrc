@@ -1,5 +1,26 @@
 # Public dpak bootstrap mirror
 
+## Bootstrap a PDP-11 over FTP
+
+Once the mirror is online, log in to the PDP as root. In a new directory you own, run `ftp ftp.pdp1173.com` and enter `anonymous` at the name prompt. At the FTP prompt, type:
+
+```text
+binary
+get bootstrap-dpak.sh
+get bootstrap.tar
+quit
+```
+
+Compare the script with a trusted copy obtained over HTTPS, or check its SHA-256 on a trusted modern system. From the directory containing both files, run:
+
+```sh
+/bin/sh bootstrap-dpak.sh `pwd`
+```
+
+The shell script checks the local archive against its embedded digest and installs dpak. In csh, type `rehash` once. Then `dpak install sine`, `dpak list`, and `dpak remove sine` work through the regular package repository.
+
+## Deploy the mirror
+
 Run this standalone Python installer from a Mac or Linux machine with SSH access to a Debian 12+ or Ubuntu 22.04+ VPS. The VPS needs systemd, Python 3, APT repositories, outbound HTTPS, and a reserved public IPv4 address. The control port must be free. Verify the VPS SSH host key and configure root key login, or use `--host ubuntu@ADDRESS` for a key-authenticated account with passwordless sudo.
 
 Open inbound TCP **21** and **50000–50007** in the VPS firewall and provider firewall. If the provider maps the public address to a private interface, all nine ports must map to the same port numbers. The installer listens on the host's IPv4 interfaces and advertises the supplied public IP for passive transfers. Active transfers originate from TCP **20** and require a return route to the client's advertised data port.
