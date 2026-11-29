@@ -306,7 +306,7 @@ long limit, *size;
     char *p, *q;
     int fd, n, failed;
 #if defined(pdp11) || defined(__pdp11__)
-    int (*prev)();
+    sig_t prev;
 #else
     void (*prev)(int);
 #endif
