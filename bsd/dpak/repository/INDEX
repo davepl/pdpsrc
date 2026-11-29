@@ -1,0 +1,6 @@
+dry	2.2	dry-2.2.tar	37376	c0c50175f998c347d8a26357e8fd10a7c1075751c1f208548a6a4963d48526f1	-	Dhrystone 2.2 benchmark and integer-only dry29 variant
+ksh	5.2.14	ksh-5.2.14.tar	498688	e0fd8a9c2cd9273e80ef1ab684fa8cd71f0e63c31ad632084d0439e72df92dfe	-	PD Korn shell with job control and command-line editing
+links	1.0.12	links-1.0.12.tar	308736	e03fc4f61972cc4e059cfb358a96b723f816ed104711da5d6271e0023aa03ca9	-	Links 1.00pre12 HTTP and local HTML browser for split-I/D PDP-11s
+nfsd	1.0	nfsd-1.0.tar	73728	e9b7f19e35bc07783a57dbb9823ee337919230ed38d7a88f3d57596b11ba5ba5	-	NFSv3 server with MOUNT and portmapper
+novi	1.0	novi-1.0.tar	29184	b5754c9c54e95991a0e19c1594a565e620667d2f5dfe7a56fa5dc535e93307e2	-	Disk-backed full-screen editor for VT100 terminals
+sine	1.0	sine-1.0.tar	12288	acb5abd625efb2d834910c7269d4f70413f33a2e648958c5aebbc5b2ef6890b5	-	Animated out-of-phase sine waves for a VT100-compatible terminal
