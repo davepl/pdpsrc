@@ -18,6 +18,11 @@ DESCRIPTION
      The new client checks its version before replacing the old executable.
 
      list shows installed packages. search finds names and descriptions.
+     Quote * (any characters) or ? (one character) to match whole package
+     names in install, remove and search. Install searches the catalog;
+     remove searches installed packages and removes dependents first.
+     A pattern with no matches stops the request.
+
      info shows package metadata. files lists installed paths. verify
      checks installed contents and modes. remove keeps modified files
      and refuses to remove a package needed by another installed package.
@@ -35,7 +40,9 @@ FILES
 
 EXAMPLES
      dpak update
-     dpak search matrix
+     dpak search 'matrix*'
+     dpak install 'matrix*'
+     dpak remove 'matrix*'
      dpak install sine
      man sine
      dpak verify sine

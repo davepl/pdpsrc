@@ -13,7 +13,7 @@ cat >Makefile <<'DPAK_SOURCE_END' || exit 1
 CC=cc
 CFLAGS=-O
 LDFLAGS=-i
-OBJS=main.o client.o net.o crypto.o self.o
+OBJS=main.o client.o net.o crypto.o self.o remove.o
 
 all: dpak
 
@@ -25,6 +25,7 @@ client.o: client.c pkg.h mantext.h
 crypto.o: crypto.c net.h
 net.o: net.c net.h
 self.o: self.c net.h
+remove.o: remove.c pkg.h
 
 clean:
 	rm -f dpak $(OBJS)
@@ -44,7 +45,7 @@ cat >main.c <<'DPAK_SOURCE_END' || exit 1
 #include "net.h"
 
 #ifndef DPAK_VERSION
-#define DPAK_VERSION "1.2"
+#define DPAK_VERSION "1.3"
 #endif
 extern int selfup();
 
@@ -232,11 +233,43 @@ char *s, *needle;
     return 0;
 }
 
+int isglob(s)
+char *s;
+{
+    return strchr(s,'*') != NULL || strchr(s,'?') != NULL;
+}
+
+/* Only the latest star needs a retry point. No recursion or allocation. */
+int pmatch(p,s)
+char *p,*s;
+{
+    char *star=NULL,*retry=NULL;
+    while (*s) {
+        if (*p=='*') { star=++p; retry=s; }
+        else if (*p=='?' || *p==*s) { p++; s++; }
+        else if (star) { p=star; s=++retry; }
+        else return 0;
+    }
+    while (*p=='*') p++;
+    return *p==0;
+}
+
+static int validarg(s)
+char *s;
+{
+    char copy[64];
+    int i;
+    if (strlen(s)>=sizeof(copy)) return 0;
+    strcpy(copy,s);
+    for (i=0; copy[i]; i++) if (copy[i]=='*' || copy[i]=='?') copy[i]='a';
+    return ident(copy,63);
+}
+
 static int query(cmd, name)
 char *cmd, *name;
 {
     FILE *fp;
-    int n, installed;
+    int n, installed, pattern=isglob(name), found=0;
     char v[64];
     if (!strcmp(cmd,"info") || !strcmp(cmd,"show")) {
         if (lookup(name) != 1) return trouble("package unavailable",name);
@@ -250,9 +283,12 @@ char *cmd, *name;
     fp = fopen(indexpath,"r");
     if (!fp) return trouble("run dpak update first",indexpath);
     while ((n = record(fp)) == 1)
-        if (contains(col[0],name) || contains(col[6],name))
+        if (pattern ? pmatch(name,col[0]) : (contains(col[0],name) || contains(col[6],name))) {
+            found=1;
             printf("%-10s %-6s %s\n",col[0],col[1],col[6]);
+        }
     fclose(fp);
+    if (!n && pattern && !found) return trouble("no package matches",name);
     return n;
 }
 
@@ -302,6 +338,33 @@ int depth;
     if (fseek(plan,0L,2) || fprintf(plan,"%s\n",name) < 0 || fflush(plan))
         return trouble("cannot write plan",planpath);
     return 0;
+}
+
+static int request(arg,check)
+char *arg;
+int *check;
+{
+    FILE *fp;
+    char name[64];
+    int n, found=0;
+    if (!isglob(arg)) {
+        if (!strcmp(arg,"dpak")) *check=1;
+        return schedule(arg,0);
+    }
+    fp=fopen(indexpath,"r");
+    if (!fp) return trouble("cannot read index",indexpath);
+    while ((n=record(fp))==1) {
+        if (!pmatch(arg,col[0])) continue;
+        /* schedule() also reads the catalog and reuses the record buffer. */
+        strcpy(name,col[0]);
+        printf("Matched %s: %s\n",arg,name);
+        found=1;
+        if (!strcmp(name,"dpak")) *check=1;
+        if (schedule(name,0)) { n=-1; break; }
+    }
+    fclose(fp);
+    if (n<0) return -1;
+    return found ? 0 : trouble("no package matches",arg);
 }
 
 static int execute()
@@ -361,7 +424,7 @@ int argc;
 char **argv;
 {
     char *cmd;
-    int i, n = 0;
+    int i, check, n = 0;
     struct stat st;
     if (argc == 2 && !strcmp(argv[1],"--version")) { puts(DPAK_VERSION); return 0; }
     if (argc == 3 && !strcmp(argv[1],"--check-version")) return strcmp(argv[2],DPAK_VERSION) != 0;
@@ -381,37 +444,39 @@ char **argv;
     if (!((!strcmp(cmd,"install") || !strcmp(cmd,"remove")) && argc >= 3)
         && !((!strcmp(cmd,"update") || !strcmp(cmd,"upgrade")) && argc == 2))
         return usage();
-    for (i=2; i<argc; i++) if (!ident(argv[i],63)) return usage();
+    for (i=2; i<argc; i++) if (!validarg(argv[i])) return usage();
     if (pkg_lock()) return 1;
     if ((!strcmp(cmd,"update") || !strcmp(cmd,"install") || !strcmp(cmd,"upgrade")) && pmanual()) return 1;
     if (!strcmp(cmd,"remove")) {
-        for (i=2; i<argc && !n; i++) {
-            n = pkg_remove(argv[i]);
-            if (!n) printf("Removed %s\n",argv[i]);
-        }
+        n=rmset(namespath,planpath,argc-2,argv+2);
+        unlink(planpath); unlink(namespath);
         return n != 0;
     }
     if (!strcmp(cmd,"update") || !strcmp(cmd,"upgrade") || (stat(indexpath,&st) && errno == ENOENT))
-        n = refresh();
-    if (!n) {
-        int check = strcmp(cmd,"install") != 0;
-        for (i=2; i<argc; i++) if (!strcmp(argv[i],"dpak")) check=1;
-        if (check) {
-            i=lookup("dpak");
-            if (i<0) n=-1;
-            else if (i && vercmp(col[1],DPAK_VERSION)>0)
-                n=selfup(argv,base,col[2],bytes,col[4],col[1]);
-            else if (!strcmp(cmd,"install") && !i) n=trouble("package unavailable","dpak");
-            else if (i) printf("dpak %s is current.\n",DPAK_VERSION);
+        n=refresh();
+    check=strcmp(cmd,"install") != 0;
+    if (!n && !strcmp(cmd,"install")) {
+        plan=fopen(planpath,"w+");
+        if (!plan) n=trouble("cannot create",planpath);
+        else {
+            for (i=2; i<argc && !n; i++) n=request(argv[i],&check);
+            if (fclose(plan)) n=-1;
         }
     }
+    if (!n && check) {
+        i=lookup("dpak");
+        if (i<0) n=-1;
+        else if (i && vercmp(col[1],DPAK_VERSION)>0)
+            n=selfup(argv,base,col[2],bytes,col[4],col[1]);
+        else if (!strcmp(cmd,"install") && !i) n=trouble("package unavailable","dpak");
+        else if (i) printf("dpak %s is current.\n",DPAK_VERSION);
+    }
     if (!n && strcmp(cmd,"update")) {
-        plan = fopen(planpath,"w+");
-        if (!plan) n = trouble("cannot create",planpath);
+        plan=fopen(planpath,!strcmp(cmd,"upgrade") ? "w+" : "r");
+        if (!plan) n=trouble("cannot open package plan",planpath);
         else {
-            if (!strcmp(cmd,"upgrade")) n = upgrade();
-            else for (i=2; i<argc && !n; i++) n = schedule(argv[i],0);
-            if (!n) n = execute();
+            if (!strcmp(cmd,"upgrade")) n=upgrade();
+            if (!n) n=execute();
             fclose(plan);
         }
     }
@@ -1360,6 +1425,142 @@ unknown:
     return -1;
 }
 DPAK_SOURCE_END
+cat >remove.c <<'DPAK_SOURCE_END' || exit 1
+/* Plan dependencies first, then read the fixed-length records backwards.
+ * The installed set and removal plan stay on disk, under the package lock. */
+#include <stdio.h>
+#include <string.h>
+#include "pkg.h"
+
+static int
+selected(name, argc, argv)
+char *name, **argv;
+int argc;
+{
+    int i;
+    for (i=0; i<argc; i++)
+        if (pmatch(argv[i],name)) return 1;
+    return 0;
+}
+
+static int
+planned(fp, name)
+FILE *fp;
+char *name;
+{
+    char record[64];
+    rewind(fp);
+    while (fread(record,sizeof(record),1,fp)==1)
+        if (!strcmp(record,name)) return 1;
+    return ferror(fp) ? -1 : 0;
+}
+
+static int
+readname(fp,name)
+FILE *fp;
+char *name;
+{
+    char *end;
+    if (!fgets(name,65,fp)) return ferror(fp) ? -1 : 0;
+    end=strchr(name,'\n');
+    if (!end) return -1;
+    *end=0;
+    return 1;
+}
+
+static int
+rplan(names,order,argc,argv)
+FILE *names,*order;
+int argc;
+char **argv;
+{
+    char name[65], rec[64], deps[256], *dep,*next;
+    int i,n,found,wanted,ready,seen,progress,pending;
+    long pos;
+    for (i=0; i<argc; i++) {
+        found=0;
+        rewind(names);
+        while ((n=readname(names,name))==1) {
+            if (!pmatch(argv[i],name)) continue;
+            found=1;
+            if (isglob(argv[i])) printf("Matched %s: %s\n",argv[i],name);
+        }
+        if (n<0) return -1;
+        if (!found) {
+            fprintf(stderr,"dpak: no installed package matches %s\n",argv[i]);
+            return -1;
+        }
+    }
+    /* Check unselected dependents on the first pass, before any removal. */
+    do {
+        pending=progress=0;
+        rewind(names);
+        while ((n=readname(names,name))==1) {
+            wanted=selected(name,argc,argv);
+            if (wanted) {
+                seen=planned(order,name);
+                if (seen<0) return -1;
+                if (seen) continue;
+            }
+            if (pkg_deps(name,deps)) return -1;
+            ready=1;
+            for (dep=deps; dep && *dep; dep=next) {
+                next=strchr(dep,',');
+                if (next) *next++=0;
+                if (!strcmp(dep,"-") || !strcmp(dep,"dpak") || !selected(dep,argc,argv)) continue;
+                if (!wanted) {
+                    fprintf(stderr,"dpak: %s is required by installed package %s\n",dep,name);
+                    return -1;
+                }
+                seen=planned(order,dep);
+                if (seen<0) return -1;
+                if (!seen) ready=0;
+            }
+            if (!wanted) continue;
+            if (!ready) { pending=1; continue; }
+            if (pkg_verify(name)) return -1;
+            memset(rec,0,sizeof(rec));
+            strcpy(rec,name);
+            if (fseek(order,0L,2) || fwrite(rec,sizeof(rec),1,order)!=1 ||
+                fflush(order)) return -1;
+            progress=1;
+        }
+        if (n<0) return -1;
+        if (pending && !progress) {
+            fputs("dpak: unresolved installed dependencies\n",stderr);
+            return -1;
+        }
+    } while (pending);
+    if (fseek(order,0L,2) || (pos=ftell(order))<0) return -1;
+    while (pos>0) {
+        pos-=sizeof(rec);
+        if (fseek(order,pos,0) || fread(rec,sizeof(rec),1,order)!=1 ||
+            pkg_remove(rec)) return -1;
+        printf("Removed %s\n",rec);
+    }
+    return 0;
+}
+
+int
+rmset(namespath,planpath,argc,argv)
+char *namespath,*planpath,**argv;
+int argc;
+{
+    FILE *names,*order;
+    int rc=-1;
+    names=fopen(namespath,"w+");
+    if (!names) { perror(namespath); return -1; }
+    order=fopen(planpath,"w+");
+    if (!order) perror(planpath);
+    else {
+        if (!pkg_names(names) && !fflush(names))
+            rc=rplan(names,order,argc,argv);
+        fclose(order);
+    }
+    fclose(names);
+    return rc;
+}
+DPAK_SOURCE_END
 cat >net.c <<'DPAK_SOURCE_END' || exit 1
 /* Repository transport for 2.11BSD. All network data is read in bounded
  * blocks. HTTP/1.0 close-delimited or Content-Length bodies only. */
@@ -2130,6 +2331,7 @@ cat >pkg.h <<'DPAK_SOURCE_END' || exit 1
 extern int pinst(), premove(), plist(), pfiles(), pvers(), pverify();
 extern int pdeps(), plock(), pnames();
 extern int pmanual();
+extern int isglob(), pmatch(), rmset();
 DPAK_SOURCE_END
 cat >mantext.h <<'DPAK_SOURCE_END' || exit 1
 /* Generated from dpak.0 by tools/mantext.py. */
@@ -2153,6 +2355,11 @@ cat >mantext.h <<'DPAK_SOURCE_END' || exit 1
 "     The new client checks its version before replacing the old executable.\n",
 "\n",
 "     list shows installed packages. search finds names and descriptions.\n",
+"     Quote * (any characters) or ? (one character) to match whole package\n",
+"     names in install, remove and search. Install searches the catalog;\n",
+"     remove searches installed packages and removes dependents first.\n",
+"     A pattern with no matches stops the request.\n",
+"\n",
 "     info shows package metadata. files lists installed paths. verify\n",
 "     checks installed contents and modes. remove keeps modified files\n",
 "     and refuses to remove a package needed by another installed package.\n",
@@ -2170,7 +2377,9 @@ cat >mantext.h <<'DPAK_SOURCE_END' || exit 1
 "\n",
 "EXAMPLES\n",
 "     dpak update\n",
-"     dpak search matrix\n",
+"     dpak search 'matrix*'\n",
+"     dpak install 'matrix*'\n",
+"     dpak remove 'matrix*'\n",
 "     dpak install sine\n",
 "     man sine\n",
 "     dpak verify sine\n",
@@ -2197,6 +2406,11 @@ DESCRIPTION
      The new client checks its version before replacing the old executable.
 
      list shows installed packages. search finds names and descriptions.
+     Quote * (any characters) or ? (one character) to match whole package
+     names in install, remove and search. Install searches the catalog;
+     remove searches installed packages and removes dependents first.
+     A pattern with no matches stops the request.
+
      info shows package metadata. files lists installed paths. verify
      checks installed contents and modes. remove keeps modified files
      and refuses to remove a package needed by another installed package.
@@ -2214,7 +2428,9 @@ FILES
 
 EXAMPLES
      dpak update
-     dpak search matrix
+     dpak search 'matrix*'
+     dpak install 'matrix*'
+     dpak remove 'matrix*'
      dpak install sine
      man sine
      dpak verify sine

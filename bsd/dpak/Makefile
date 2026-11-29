@@ -2,7 +2,7 @@
 CC=cc
 CFLAGS=-O
 LDFLAGS=-i
-OBJS=main.o client.o net.o crypto.o self.o
+OBJS=main.o client.o net.o crypto.o self.o remove.o
 
 all: dpak
 
@@ -14,6 +14,7 @@ client.o: client.c pkg.h mantext.h
 crypto.o: crypto.c net.h
 net.o: net.c net.h
 self.o: self.c net.h
+remove.o: remove.c pkg.h
 
 clean:
 	rm -f dpak $(OBJS)

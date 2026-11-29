@@ -44,6 +44,22 @@ with tempfile.TemporaryDirectory() as scratch:
     publish("core", "1.9", "share/core")
     publish("demo", "1.0", "bin/demo", "core")
     publish("segsieve", "1.0", "bin/segsieve")
+    dp("install", "*sieve", "absent*", ok=False)
+    assert not dp("list")
+    assert dp("search", "s?g*sieve") == dp("search", "segsieve")
+    dp("search", "*Test*", ok=False)
+    out = dp("install", "*", "*sieve")
+    assert out.count("Installed segsieve ") == 1
+    dp("remove", "segsieve", "absent*", ok=False)
+    dp("remove", "segsieve", "cor?", ok=False)
+    assert len(dp("list").splitlines()) == 3
+    (root / "share/core").write_text("modified")
+    dp("remove", "*", ok=False)
+    assert len(dp("list").splitlines()) == 3
+    (root / "share/core").write_text("1.9")
+    out = dp("remove", "*", "demo")
+    assert out.index("Removed demo") < out.index("Removed core")
+    assert not dp("list")
     dp("install", "demo")
     manual = root / "man/cat1/dpak.0"
     assert manual.read_bytes() == (project / "dpak.0").read_bytes()

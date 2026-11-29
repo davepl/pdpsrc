@@ -781,9 +781,9 @@ char **argv;
     char actual[65];
     char *file = "bootstrap.tar";
     if (argc != 2) return 1;
-    if (dp_fetch(argv[1], file, file, 53248L)) return 1;
+    if (dp_fetch(argv[1], file, file, 56320L)) return 1;
     if (dp_sha256(file, actual) ||
-        strcmp(actual, "7fde824813ecce18434866c48d58f49bff44ce3c7701a2dccfad9ffcdbe5a61c")) {
+        strcmp(actual, "12b57776c453dd8685fdfe357006595da0d8abdc32c7d676e03912f6fbb87d4d")) {
         fprintf(stderr, "dpak: bootstrap SHA-256 mismatch; installation stopped.\n");
         return 1;
     }

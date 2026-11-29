@@ -38,7 +38,7 @@ chmod 755 dpak.new
 
 The executable also runs from another directory as `./dpak`. If an older copy is already installed in `/usr/bin`, invoke the new one by its full path or replace the existing copy there. Package files still install under `/usr/local`. The normal shell PATH setup is below.
 
-The standalone binary in this release is 45,544 bytes. Its SHA-256 is `9d64ac4f7a4e90c6a4aeec591dd590f18587db0640f520055aeba867ca049760`. On a Mac, use `shasum -a 256 dpak` before transferring it.
+The standalone binary in this release is 48,410 bytes. Its SHA-256 is `470d52df6a9c381cac51efb14bc10dc8b255d4263ccdac2d5053097fc33d49d9`. On a Mac, use `shasum -a 256 dpak` before transferring it.
 
 The initial executable is the trust anchor. Use a trusted LAN for plain FTP, or download the GitHub binary over HTTPS on a modern machine and transfer it to the PDP in binary mode. Once running, dpak authenticates the catalog and checks each downloaded package. An altered bootstrap executable could skip those checks.
 
@@ -127,6 +127,18 @@ Install, update, upgrade, and remove normally run as root. Search, list, info, f
 | `dpak verify name` | Check the installed files' presence, mode, length and CRC. |
 | `dpak upgrade` | Refresh the signed catalog, update the running dpak installation first, then upgrade installed packages. |
 | `dpak remove name ...` | Remove unmodified package files and the receipt. Shared directories stay in place. A package with installed dependents is retained. |
+
+### Selecting multiple packages
+
+From dpak 1.3, exact names and quoted patterns can be mixed. A star matches zero or more characters and a question mark matches one. Patterns match the entire lowercase package name. Quoting keeps the shell from expanding names against the current directory.
+
+```sh
+dpak search '*sieve'
+dpak install '*sieve' wget
+dpak remove '*sieve'
+```
+
+Plain-text search still searches names and descriptions. `dpak install '*'` selects the entire catalog, including privileged packages such as sudo. `dpak remove '*'` selects every installed package with a receipt and leaves dpak itself installed. Removal works offline and checks the selection for modified files and outside dependents before removing anything. Packages that depend on one another are removed in the required order. An unmatched pattern aborts the command.
 
 ### Upgrading dpak itself
 

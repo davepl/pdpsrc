@@ -11,3 +11,4 @@
 extern int pinst(), premove(), plist(), pfiles(), pvers(), pverify();
 extern int pdeps(), plock(), pnames();
 extern int pmanual();
+extern int isglob(), pmatch(), rmset();

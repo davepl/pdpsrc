@@ -5,7 +5,7 @@ import tempfile
 
 
 def generate(project, output, key):
-    files = ["Makefile", "main.c", "client.c", "self.c", "net.c", "crypto.c",
+    files = ["Makefile", "main.c", "client.c", "self.c", "remove.c", "net.c", "crypto.c",
              "net.h", "pkg.h", "mantext.h", "dpak.0", "repo.pub", "tools/install.sh"]
     with tempfile.NamedTemporaryFile(dir=output.parent, mode="w", encoding="ascii",
                                      delete=False) as script:
