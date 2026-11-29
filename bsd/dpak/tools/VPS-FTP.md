@@ -19,6 +19,8 @@ Compare the script with a trusted copy obtained over HTTPS, or check its SHA-256
 
 The shell script checks the local archive against its embedded digest and installs dpak. In csh, type `rehash` once. Then `dpak install sine`, `dpak list`, and `dpak remove sine` work through the regular package repository.
 
+For a standalone install, fetch `dpak` in binary mode and follow the [single-file instructions](../README.md). Run `dpak update` once to install its manual.
+
 ## Deploy the mirror
 
 Run this standalone Python installer from a Mac or Linux machine with SSH access to a Debian 12+ or Ubuntu 22.04+ VPS. The VPS needs systemd, Python 3, APT repositories, outbound HTTPS, and a reserved public IPv4 address. The control port must be free. Verify the VPS SSH host key and configure root key login, or use `--host ubuntu@ADDRESS` for a key-authenticated account with passwordless sudo.
@@ -31,17 +33,18 @@ python3 deploy-vps.py PUBLIC_IPV4
 
 Replace `PUBLIC_IPV4` with the reserved address. To install at the VPS console itself, use `sudo python3 deploy-vps.py PUBLIC_IPV4 --local`. Use `--preflight` for a read-only check of downloads, listener availability and prerequisites.
 
-The VPS downloads the two files below over HTTPS from `pdp1173.com`. If the origin is unreachable or declines the request, the installer fetches the same release from a pinned commit in `davepl/pdpsrc`. A digest mismatch on either host aborts installation. A client can retrieve the verified files anonymously by IPv4 as soon as the port rules are active.
+The VPS downloads the release files over HTTPS from a pinned GitHub commit. If GitHub is unreachable or declines the request, the installer tries the same filenames at `pdp1173.com`. A digest mismatch on either host aborts installation. A client can retrieve the verified files anonymously by IPv4 as soon as the port rules are active.
 
 | Release file | SHA-256 |
 |---|---|
-| `bootstrap-dpak.sh` | `d795e4976738587bfd36e542e0823ba99b2a98cc6a037ab7751f09c2c6d813fa` |
-| `bootstrap.tar` | `08a86c9644364c0d5db8e33565a7d84b23e14e04de18dc38ccec67ec346910d9` |
+| `bootstrap-dpak.sh` | `0e58b48fc33eddf2b59f42ba268901c04f0294f78e8b6d29b9dd933c700e9afd` |
+| `bootstrap.tar` | `e6cda16ea1e25ad853b085dee5eb8eda9eb66690b561e84b656ed39c1cb29f32` |
+| `dpak` | `802bb6dfc7fc2714f7daab7f7d4cf60f78db6f34f6bfe5e59bd96c2548ead1b0` |
 
 The installer creates a dedicated nologin account and a read-only chroot containing exactly those files. The verifier also checks that the anonymous user cannot create a directory. It uses an existing vsftpd binary when available. Otherwise it downloads the distribution package, installs its runtime dependencies, and extracts just the binary to `/usr/local/libexec/dpak/vsftpd`. The socket is managed by `dpak-ftp.socket`. Account logins and uploads are disabled. Both active and passive data connections require the data peer to match the control peer.
 
-A local check retrieves both files in active and passive modes before the installer enables the socket for future boots. The SSH invocation then repeats the passive download from the calling machine using the public address, checks both hashes, and validates the advertised address and port. For a public test source that can accept inbound FTP data connections, add `--test-active` to verify external active-mode downloads and their TCP 20 source port. For a console-only installation, run `python3 deploy-vps.py PUBLIC_IPV4 --verify-only` from outside the VPS. If external verification fails after local verification succeeds, the listener remains active for firewall diagnosis.
+A local check retrieves all files in active and passive modes before the installer enables the socket for future boots. The SSH invocation then repeats the passive download from the calling machine using the public address, checks all three hashes, and validates the advertised address and port. For a public test source that can accept inbound FTP data connections, add `--test-active` to verify external active-mode downloads and their TCP 20 source port. For a console-only installation, run `python3 deploy-vps.py PUBLIC_IPV4 --verify-only` from outside the VPS. If external verification fails after local verification succeeds, the listener remains active for firewall diagnosis.
 
 After the public IP check passes, create a **DNS-only A record** for the desired FTP hostname pointing to the VPS. Check DNS cutover with `python3 deploy-vps.py PUBLIC_IPV4 --verify-only --verify-host ftp.pdp1173.com`.
 
-For a new release, obtain its two digests through the maintainer's trusted channel, publish both files to the repository and update the pins and release commit in the installer, then rerun the deployment command. The installer checks both new files before changing the active release and restores the previous one if a local transfer check fails. Each deployment refreshes an extracted vsftpd binary from the current distribution package and keeps the previous executable until the service passes its local transfer checks. A system-installed binary continues to receive OS-managed updates. Stop the listener with `systemctl disable --now dpak-ftp.socket` and remove its provider firewall rules when retiring the VPS.
+For a new release, obtain its digests through the maintainer's trusted channel, publish the files to the repository and update the pins and release commit in the installer, then rerun the deployment command. The installer checks the new files before changing the active release and restores the previous one if a local transfer check fails. Each deployment refreshes an extracted vsftpd binary from the current distribution package and keeps the previous executable until the service passes its local transfer checks. A system-installed binary continues to receive OS-managed updates. Stop the listener with `systemctl disable --now dpak-ftp.socket` and remove its provider firewall rules when retiring the VPS.

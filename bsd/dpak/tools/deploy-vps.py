@@ -18,14 +18,15 @@ import tempfile
 import urllib.error
 import urllib.request
 
-FILES = ("bootstrap-dpak.sh", "bootstrap.tar")
+FILES = ("bootstrap-dpak.sh", "bootstrap.tar", "dpak")
 PINNED = (
-    "d795e4976738587bfd36e542e0823ba99b2a98cc6a037ab7751f09c2c6d813fa",
-    "08a86c9644364c0d5db8e33565a7d84b23e14e04de18dc38ccec67ec346910d9",
+    "0e58b48fc33eddf2b59f42ba268901c04f0294f78e8b6d29b9dd933c700e9afd",
+    "e6cda16ea1e25ad853b085dee5eb8eda9eb66690b561e84b656ed39c1cb29f32",
+    "802bb6dfc7fc2714f7daab7f7d4cf60f78db6f34f6bfe5e59bd96c2548ead1b0",
 )
 ORIGIN = "https://pdp1173.com/dpak/"
 RELEASE_COPY = ("https://raw.githubusercontent.com/davepl/pdpsrc/"
-                "da04637472e198e98f207f01b2adb5ea00d8f308/bsd/dpak/repository/")
+                "7fc5a31bbb2d3cc0e6ddcf8e973eeb3b3f9749f8/bsd/dpak/repository/")
 LIMIT = 8 * 1024 * 1024
 BASE = Path("/srv/dpak-ftp")
 CURRENT = BASE / "current"
@@ -99,16 +100,16 @@ class HTTPSRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def fetch_release(expected):
-    """Fetch only the two pinned release artifacts; follow official HTTPS redirects."""
+    """Fetch only the pinned release artifacts; follow official HTTPS redirects."""
     files = []
     opener = urllib.request.build_opener(HTTPSRedirect)
     for name, checksum in zip(FILES, expected):
         try:
-            download = opener.open(ORIGIN + name, timeout=60)
-        except (urllib.error.URLError, TimeoutError) as error:
-            print(f"{name}: primary mirror unavailable ({error}), using pinned release copy",
-                  file=sys.stderr)
             download = opener.open(RELEASE_COPY + name, timeout=60)
+        except (urllib.error.URLError, TimeoutError) as error:
+            print(f"{name}: pinned GitHub release unavailable ({error}), trying package mirror",
+                  file=sys.stderr)
+            download = opener.open(ORIGIN + name, timeout=60)
         with download as response:
             if not response.geturl().startswith("https://"):
                 raise ValueError("bootstrap download redirected off HTTPS")
@@ -120,7 +121,7 @@ def fetch_release(expected):
 
 
 def assemble(base, expected, files):
-    """Stage a chroot containing exactly this release's two checked files."""
+    """Stage a chroot containing exactly this release's checked files."""
     stage = Path(tempfile.mkdtemp(dir=base, prefix="release-"))
     try:
         for name, checksum, data in zip(FILES, expected, files):
