@@ -98,7 +98,7 @@ def publish(args):
             len(f"{args.name}\t{args.version}\t{args.summary}".expandtabs(8)) <= 79,
             "summary must fit in a single 80-column search result")
     base = args.name + "-" + args.version
-    archive = base + ".tar"
+    archive = base + (".bin" if args.name == "dpak" else ".tar")
     require(len(archive) <= 95, "archive filename exceeds 95 bytes")
     repo = args.repo.resolve()
     key = args.key.resolve(strict=True)
@@ -141,7 +141,14 @@ def publish(args):
                 fields = line.split("\t")
                 require(len(fields) == 7 and fields[0] not in rows, "invalid existing INDEX")
                 rows[fields[0]] = line
-        make_tar(args.root, tmp / archive, args.name)
+        if args.name == "dpak":
+            require(not args.source and not args.depends, "client must be standalone")
+            binary = args.root / "dpak"
+            with binary.open("rb") as stream:
+                require(stream.read(2) == b"\x09\x01", "expected split-I/D PDP-11 dpak")
+            shutil.copyfile(binary, tmp / archive)
+        else:
+            make_tar(args.root, tmp / archive, args.name)
         if args.source:
             srcname = base + "-src.tar"
             make_tar(args.source, tmp / srcname)

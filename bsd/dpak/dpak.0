@@ -4,7 +4,7 @@ NAME
      dpak - install and maintain binary packages on a PDP-11
 
 SYNOPSIS
-     dpak update | upgrade | list
+     dpak update | upgrade | list | --version
      dpak search [text]
      dpak info name | files name | verify name
      dpak install name ... | remove name ...
@@ -12,8 +12,9 @@ SYNOPSIS
 DESCRIPTION
      update fetches and authenticates the catalog. install checks each
      archive against the catalog and installs dependencies first. The
-     first install fetches a catalog if necessary. upgrade updates all
-     installed packages for which the cached catalog has a newer version.
+     first install fetches a catalog if necessary. upgrade refreshes
+     the catalog, upgrades dpak first, then upgrades installed packages.
+     The new client checks its version before replacing the old executable.
 
      list shows installed packages. search finds names and descriptions.
      info shows package metadata. files lists installed paths. verify

@@ -30,15 +30,4 @@ Before enabling startup, the installer retrieves the release files in active and
 
 ## Stock PDP bootstrap
 
-Run `ftp -n ftp.pdp1173.com` and enter:
-
-```text
-user anonymous guest
-binary
-get bootstrap-dpak.sh
-quit
-```
-
-After verifying the bootstrap against a trusted release, run `/bin/sh bootstrap-dpak.sh` as root. The shell script downloads the matching pinned archive over HTTP. Once bootstrapped, `dpak install sine` uses the signed package repository.
-
-For the single-file install, select binary mode and fetch `dpak`. Make it executable after transfer. See the [bootstrap instructions](../README.md).
+Run `ftp -n ftp.pdp1173.com` on the LAN. Log in with `user anonymous guest` and select `binary`. Fetch either `get dpak dpak.new` for a prebuilt executable or `get bootstrap-source.sh` for the self-contained C source installer. Enter `quit` before running shell commands. See the [installation instructions](../README.md) for the destination, permissions, public verification key, source build and first update.

@@ -12,6 +12,7 @@ import sys
 sys.dont_write_bytecode = True
 from publish import make_tar
 from netbootstrap import generate
+from sourceboot import generate as generate_source
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("binary", type=Path, help="2.11BSD dpak executable")
@@ -44,4 +45,5 @@ with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
     (stage / "standalone").chmod(0o755)
     os.replace(stage / "standalone", public)
 generate(args.output, args.output.with_name("bootstrap-dpak.sh"))
+generate_source(project, args.output.with_name("bootstrap-source.sh"), args.key)
 print(hashlib.sha256(args.output.read_bytes()).hexdigest(), args.output)

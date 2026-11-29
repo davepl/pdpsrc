@@ -4,7 +4,9 @@ Install prebuilt software on a PDP-11 running 2.11BSD with `dpak install sine`. 
 
 ## Bootstrap a PDP
 
-### Single-file install (recommended for a networked PDP)
+Choose either the prebuilt executable or the self-contained source script. Both install a native client with the same signing key. The FTP hostname is available on the local LAN. From elsewhere, use the GitHub release files over HTTPS and transfer them to the PDP in binary mode.
+
+### Option 1. Install the trusted binary
 
 Download the **PDP-11 executable named dpak**. The public mirror URL is `https://pdp1173.com/dpak/dpak` and a [binary copy is checked into GitHub](repository/dpak). This is a native split-I/D 2.11BSD executable. It includes the default mirror address and its RSA public key. No compiler or separate key download is required. A configured `/usr/local/etc/dpak.pub` takes precedence for sites that use a different key.
 
@@ -29,70 +31,40 @@ After FTP reports a successful transfer, run:
 
 ```sh
 chmod 755 dpak.new
-./dpak.new list && mv dpak.new dpak
+./dpak.new --version && mv dpak.new dpak
+/usr/local/bin/dpak update
 /usr/local/bin/dpak install sine
 ```
 
 The executable also runs from another directory as `./dpak`. If an older copy is already installed in `/usr/bin`, invoke the new one by its full path or replace the existing copy there. Package files still install under `/usr/local`. The normal shell PATH setup is below.
 
-The standalone binary in this release is 43,228 bytes. Its SHA-256 is `802bb6dfc7fc2714f7daab7f7d4cf60f78db6f34f6bfe5e59bd96c2548ead1b0`. On a Mac, use `shasum -a 256 dpak` before transferring it.
+The standalone binary in this release is 45,568 bytes. Its SHA-256 is `e3c237cff9fd2a4dfcd92121a9b31e13cdb200df8c93830df99f21d5fb6bd7b2`. On a Mac, use `shasum -a 256 dpak` before transferring it.
 
 The initial executable is the trust anchor. Use a trusted LAN for plain FTP, or download the GitHub binary over HTTPS on a modern machine and transfer it to the PDP in binary mode. Once running, dpak authenticates the catalog and checks each downloaded package. An altered bootstrap executable could skip those checks.
 
-### Script and offline alternatives
+### Option 2. Build dpak from source on the PDP
 
-Choose either the trusted LAN mirror or the public HTTPS download. The bootstrap installs `/usr/bin/dpak` and the repository's public key at `/usr/local/etc/dpak.pub`. The shell installer uses the stock 2.11BSD C compiler and temporary space under `/usr`.
-
-### From the trusted LAN FTP mirror
-
-On a LAN that provides the `ftp.pdp1173.com` bootstrap mirror, log in as root and start in a new private directory on the PDP. Run:
-
-```sh
-ftp -n ftp.pdp1173.com
-```
-
-At the `ftp>` prompt, enter:
+Log in as root, change to a private writable directory, and run `ftp -n ftp.pdp1173.com`. Enter the following at the FTP prompt:
 
 ```text
 user anonymous guest
 binary
-get bootstrap-dpak.sh
-get bootstrap.tar
+get bootstrap-source.sh
 quit
 ```
 
-Back at the shell, run the installer from the directory containing both files:
+Review the script or compare it with the [GitHub source bootstrap](repository/bootstrap-source.sh) obtained over HTTPS. The script contains the complete C source, Makefile, public verification key, and manual. It uses the stock compiler, make, strip, and shell, with temporary build space under `/usr`. It downloads nothing and does not run a supplied binary. Run:
 
 ```sh
-/bin/sh bootstrap-dpak.sh "`pwd`"
+/bin/sh bootstrap-source.sh
+/usr/bin/dpak --version
+/usr/bin/dpak update
+man dpak
 ```
 
-The absolute path tells the script to read the local archive. It verifies the archive against the SHA-256 digest embedded in the trusted script before extracting it. This works without an HTTP connection from the PDP during bootstrap.
+The script installs the executable in `/usr/bin`. The binary instructions above use `/usr/local/bin`. On a machine with an earlier installation, either replace the executable reported by `which dpak` or invoke the intended one by absolute path.
 
-### From public HTTPS
-
-On a modern Mac or Unix machine, download the two files into the same directory:
-
-```sh
-curl -fLsS --proto '=https' --proto-redir '=https' -o bootstrap-dpak.sh https://pdp1173.com/dpak/bootstrap-dpak.sh
-curl -fLsS --proto '=https' --proto-redir '=https' -o bootstrap.tar https://pdp1173.com/dpak/bootstrap.tar
-```
-
-If the HTTPS mirror returns HTTP 403, open the two release files on GitHub and choose **Download raw file** for each. [bootstrap-dpak.sh](repository/bootstrap-dpak.sh) · [bootstrap.tar](repository/bootstrap.tar)
-
-Copy both files to a private directory on the PDP using a trusted binary transfer. Log in as root, change to that directory, and run:
-
-```sh
-/bin/sh bootstrap-dpak.sh "`pwd`"
-```
-
-With only a serial console for file transfer, download the HTTPS script on the modern machine. On the PDP, enter `cat > bootstrap-dpak.sh`, paste the script as plain text, and press Ctrl-D on a fresh line. If the PDP can reach the public HTTP mirror, run:
-
-```sh
-/bin/sh bootstrap-dpak.sh
-```
-
-With no directory argument, the script downloads `bootstrap.tar` from `http://pdp1173.com/dpak` and checks the same embedded digest. If a machine lacks a C compiler, transfer a trusted HTTPS copy of `bootstrap.tar` in binary mode, then run `tar xf bootstrap.tar` and `/bin/sh install.sh` as root in the private directory.
+The older [bootstrap-dpak.sh](repository/bootstrap-dpak.sh) and [bootstrap.tar](repository/bootstrap.tar) remain available for existing workflows. That script builds a downloader and verifies a prebuilt executable.
 
 ### Install and run your first package
 
@@ -153,8 +125,12 @@ Install, update, upgrade, and remove normally run as root. Search, list, info, f
 | `dpak list` | Show the locally installed packages and versions, including offline. |
 | `dpak files name` | Print absolute paths from the local package receipt. |
 | `dpak verify name` | Check the installed files' presence, mode, length and CRC. |
-| `dpak upgrade` | Apply available newer versions to installed packages using the cached catalog. Run `dpak update` first to discover new releases. |
+| `dpak upgrade` | Refresh the signed catalog, update the running dpak installation first, then upgrade installed packages. |
 | `dpak remove name ...` | Remove unmodified package files and the receipt. Shared directories stay in place. A package with installed dependents is retained. |
+
+### Upgrading dpak itself
+
+With dpak 1.1 or later, run `dpak upgrade` as root. A newer signed client is downloaded beside the installed one, verified by size and SHA-256, and run to check its version before an atomic rename. The replacement continues the package upgrade. A failed download or version check leaves the installed executable intact. Use `dpak --version` to check the running copy. Clients predating 1.1 need one more binary or source bootstrap. For self-upgrade, install as `/usr/bin/dpak`, `/usr/local/bin/dpak`, or `/usr/local/dpak` with root ownership and protected parent directories.
 
 ## Choose a mirror
 
@@ -182,4 +158,4 @@ python3 tools/publish-ports.py --build /path/to/native/bsd --repo /path/to/stagi
 python3 tools/deploy-caddy.py /path/to/staging
 ```
 
-The binary packages include the source and formatted manual pages. The Links source download is a companion archive named `links-1.0.12-src.tar`. Extract it, then unpack the enclosed `links-source.tar.gz` on a modern host.
+The command packages include roff and preformatted manual pages. The Links source download is a companion archive named `links-1.0.12-src.tar`. Extract it, then unpack the enclosed `links-source.tar.gz` on a modern host.

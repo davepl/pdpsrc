@@ -11,6 +11,11 @@
 #include "pkg.h"
 #include "net.h"
 
+#ifndef DPAK_VERSION
+#define DPAK_VERSION "1.1"
+#endif
+extern int selfup();
+
 #define MIRROR "http://pdp1173.com/dpak"
 #define DEPTH 32
 #define PREFIXMAX 128
@@ -203,7 +208,8 @@ char *cmd, *name;
     char v[64];
     if (!strcmp(cmd,"info") || !strcmp(cmd,"show")) {
         if (lookup(name) != 1) return trouble("package unavailable",name);
-        installed = pkg_version(name,v);
+        if (!strcmp(name,"dpak")) { strcpy(v,DPAK_VERSION); installed=0; }
+        else installed = pkg_version(name,v);
         if (installed > 0) return trouble("unreadable installed record",name);
         printf("Package: %s\nAvailable: %s\nInstalled: %s\nDepends: %s\nSize: %ld bytes\n%s\n",
             name,col[1],installed ? "-" : v,col[5],bytes,col[6]);
@@ -238,6 +244,7 @@ int depth;
         if (!strcmp(v,name)) return 0;
     }
     if (ferror(plan)) return trouble("cannot read plan",planpath);
+    if (!strcmp(name,"dpak")) return 0; /* handled before package planning */
     status = pkg_version(name,v);
     if (status > 0) return trouble("unreadable installed record",name);
     n = lookup(name);
@@ -324,6 +331,8 @@ char **argv;
     char *cmd;
     int i, n = 0;
     struct stat st;
+    if (argc == 2 && !strcmp(argv[1],"--version")) { puts(DPAK_VERSION); return 0; }
+    if (argc == 3 && !strcmp(argv[1],"--check-version")) return strcmp(argv[2],DPAK_VERSION) != 0;
     if (argc < 2) return usage();
     cmd = argv[1];
     if (paths()) return 1;
@@ -342,7 +351,7 @@ char **argv;
         return usage();
     for (i=2; i<argc; i++) if (!ident(argv[i],63)) return usage();
     if (pkg_lock()) return 1;
-    if ((!strcmp(cmd,"update") || !strcmp(cmd,"install")) && pmanual()) return 1;
+    if ((!strcmp(cmd,"update") || !strcmp(cmd,"install") || !strcmp(cmd,"upgrade")) && pmanual()) return 1;
     if (!strcmp(cmd,"remove")) {
         for (i=2; i<argc && !n; i++) {
             n = pkg_remove(argv[i]);
@@ -350,8 +359,20 @@ char **argv;
         }
         return n != 0;
     }
-    if (!strcmp(cmd,"update") || (stat(indexpath,&st) && errno == ENOENT))
+    if (!strcmp(cmd,"update") || !strcmp(cmd,"upgrade") || (stat(indexpath,&st) && errno == ENOENT))
         n = refresh();
+    if (!n && (!strcmp(cmd,"upgrade") || !strcmp(cmd,"install"))) {
+        int check = !strcmp(cmd,"upgrade");
+        for (i=2; i<argc; i++) if (!strcmp(argv[i],"dpak")) check=1;
+        if (check) {
+            i=lookup("dpak");
+            if (i<0) n=-1;
+            else if (i && vercmp(col[1],DPAK_VERSION)>0)
+                n=selfup(argv,base,col[2],bytes,col[4],col[1]);
+            else if (!strcmp(cmd,"install") && !i) n=trouble("package unavailable","dpak");
+            else if (i) printf("dpak %s is current.\n",DPAK_VERSION);
+        }
+    }
     if (!n && strcmp(cmd,"update")) {
         plan = fopen(planpath,"w+");
         if (!plan) n = trouble("cannot create",planpath);

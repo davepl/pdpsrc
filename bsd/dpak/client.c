@@ -696,6 +696,7 @@ pkg_lock()
     sprintf(path,"%s/lock",db);
     fd = open(path,O_RDWR|O_CREAT,0644);
     if (fd < 0) return syserr(path);
+    if (fcntl(fd,F_SETFD,1) < 0) { close(fd); return syserr(path); }
     if (flock(fd,LOCK_EX|LOCK_NB) < 0) {
         close(fd);
         return fail("another dpak process holds the lock",path);

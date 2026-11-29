@@ -43,12 +43,17 @@ def repository(directory):
         if len(fields) != 7:
             raise ValueError("invalid INDEX row: expected seven tab-separated fields")
         name, size, checksum = fields[2:5]
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*\.tar", name) or name in names:
+        pattern = r"dpak-[0-9]+(?:\.[0-9]+)*\.bin" if fields[0] == "dpak" else r"[A-Za-z0-9][A-Za-z0-9._+-]*\.tar"
+        if not re.fullmatch(pattern, name) or name in names:
             raise ValueError(f"unexpected or duplicate archive name: {name}")
         archive = directory / name
         if archive.is_symlink() or archive.stat().st_size != int(size) or digest(archive) != checksum:
             raise ValueError(f"archive does not match INDEX: {name}")
         names.add(name)
+        if fields[0] == "dpak":
+            if digest(directory / "dpak") != checksum:
+                raise ValueError("standalone dpak differs from signed client release")
+            continue
         source_name = name[:-4] + "-src.tar"
         if (directory / source_name).exists():
             names.add(source_name)
@@ -56,9 +61,9 @@ def repository(directory):
         raise ValueError("INDEX contains no packages")
     if (directory / "dpak").exists():
         names.add("dpak")
-    bootstrap_script = directory / "bootstrap-dpak.sh"
-    if bootstrap_script.exists():
-        names.add(bootstrap_script.name)
+    for script in ("bootstrap-dpak.sh", "bootstrap-source.sh"):
+        if (directory / script).exists():
+            names.add(script)
     for name in names:
         path = directory / name
         if path.is_symlink() or not path.is_file() or not path.stat().st_size:
@@ -159,7 +164,7 @@ def receive(modulus):
                 if not current.is_symlink() or current.resolve().parent != BASE.resolve() or not current.resolve().name.startswith("release-"):
                     raise ValueError(f"unexpected existing deployment at {current}")
                 # Old indexes may still refer to a previous package. Preserve it.
-                for old in current.glob("*.tar"):
+                for old in (*current.glob("*.tar"), *current.glob("dpak-*.bin")):
                     if old.name in SPECIAL:
                         continue
                     new = stage / old.name

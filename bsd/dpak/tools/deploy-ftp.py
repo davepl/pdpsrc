@@ -21,7 +21,7 @@ import tempfile
 DNS_NAME = "ftp.pdp1173.com"
 LAN = "192.168.1.45"
 PORT = 21
-FILES = ("bootstrap-dpak.sh", "bootstrap.tar", "dpak")
+FILES = ("bootstrap-dpak.sh", "bootstrap.tar", "dpak", "bootstrap-source.sh")
 BASE = Path("/srv/dpak-lan-ftp")
 CURRENT = BASE / "current"
 UNITS = Path("/etc/systemd/system")
