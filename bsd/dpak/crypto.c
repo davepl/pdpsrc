@@ -1,0 +1,325 @@
+/* Streaming SHA-256 and RSA-2048 verification for a 16-bit PDP-11.
+ * All working storage is fixed size. No native-endian disk structures.
+ * RSA public exponent is fixed at 65537. No private key operations.
+ */
+#include <stdio.h>
+#include <limits.h>
+#include <errno.h>
+#include "net.h"
+
+#if UINT_MAX == 0xffff
+typedef unsigned long word32;
+#else
+typedef unsigned int word32;
+#endif
+typedef unsigned char byte;
+typedef unsigned short limb;
+
+/* Early 2.11BSD cc sometimes emits a call to ulsh with its input in
+ * r2:r3 even though the runtime requires r0:r1. A shift returned from
+ * a function occupies r0:r1. Newer native and host compilers can
+ * inline the normal expressions. */
+#ifdef pdp11
+static word32
+sr(x,n)
+word32 x;
+int n;
+{
+  return x >> n;
+}
+static word32
+sl(x,n)
+word32 x;
+int n;
+{
+  return x << n;
+}
+#else
+#define sr(x,n) ((x) >> (n))
+#define sl(x,n) ((x) << (n))
+#endif
+#define ROT(x,n) (sr((x),(n)) | sl((x),32-(n)))
+#define S0(x) (ROT(x,2) ^ ROT(x,13) ^ ROT(x,22))
+#define S1(x) (ROT(x,6) ^ ROT(x,11) ^ ROT(x,25))
+#define s0(x) (ROT(x,7) ^ ROT(x,18) ^ sr((x),3))
+#define s1(x) (ROT(x,17) ^ ROT(x,19) ^ sr((x),10))
+
+static word32 initial[8] = {
+  0x6a09e667L,0xbb67ae85L,0x3c6ef372L,0xa54ff53aL,
+  0x510e527fL,0x9b05688cL,0x1f83d9abL,0x5be0cd19L
+};
+static word32 constants[64] = {
+  0x428a2f98L,0x71374491L,0xb5c0fbcfL,0xe9b5dba5L,
+  0x3956c25bL,0x59f111f1L,0x923f82a4L,0xab1c5ed5L,
+  0xd807aa98L,0x12835b01L,0x243185beL,0x550c7dc3L,
+  0x72be5d74L,0x80deb1feL,0x9bdc06a7L,0xc19bf174L,
+  0xe49b69c1L,0xefbe4786L,0x0fc19dc6L,0x240ca1ccL,
+  0x2de92c6fL,0x4a7484aaL,0x5cb0a9dcL,0x76f988daL,
+  0x983e5152L,0xa831c66dL,0xb00327c8L,0xbf597fc7L,
+  0xc6e00bf3L,0xd5a79147L,0x06ca6351L,0x14292967L,
+  0x27b70a85L,0x2e1b2138L,0x4d2c6dfcL,0x53380d13L,
+  0x650a7354L,0x766a0abbL,0x81c2c92eL,0x92722c85L,
+  0xa2bfe8a1L,0xa81a664bL,0xc24b8b70L,0xc76c51a3L,
+  0xd192e819L,0xd6990624L,0xf40e3585L,0x106aa070L,
+  0x19a4c116L,0x1e376c08L,0x2748774cL,0x34b0bcb5L,
+  0x391c0cb3L,0x4ed8aa4aL,0x5b9cca4fL,0x682e6ff3L,
+  0x748f82eeL,0x78a5636fL,0x84c87814L,0x8cc70208L,
+  0x90befffaL,0xa4506cebL,0xbef9a3f7L,0xc67178f2L
+};
+
+static void
+block(state, buf)
+word32 *state;
+byte *buf;
+{
+  word32 a,b,c,d,e,f,g,h,t,u,w[16];
+  int i,j;
+
+  a=state[0]; b=state[1]; c=state[2]; d=state[3];
+  e=state[4]; f=state[5]; g=state[6]; h=state[7];
+  for (i=0; i<64; i++) {
+    j=i&15;
+    if (i<16) {
+      w[j]=sl((word32)buf[0],24) | sl((word32)buf[1],16) |
+           sl((word32)buf[2],8) | buf[3];
+      buf+=4;
+    } else
+      w[j]+=s0(w[(j+1)&15])+w[(j+9)&15]+s1(w[(j+14)&15]);
+    t=h+S1(e)+(g^(e&(f^g)))+constants[i]+w[j];
+    u=S0(a)+((a&b)|(c&(a|b)));
+    h=g; g=f; f=e; e=d+t; d=c; c=b; b=a; a=t+u;
+  }
+  state[0]+=a; state[1]+=b; state[2]+=c; state[3]+=d;
+  state[4]+=e; state[5]+=f; state[6]+=g; state[7]+=h;
+}
+
+static void
+bigend(p,x)
+byte *p;
+word32 x;
+{
+  p[0]=sr(x,24); p[1]=sr(x,16); p[2]=sr(x,8); p[3]=x;
+}
+
+static int
+digest(path, out)
+char *path;
+byte *out;
+{
+  FILE *fp;
+  byte buf[64];
+  word32 st[8], count;
+  int i,n;
+  /* File size on 2.11BSD fits in a positive signed 32-bit off_t. */
+  count=0;
+  fp=fopen(path,"r");
+  if (!fp) return -1;
+  for (i=0;i<8;i++) st[i]=initial[i];
+  while ((n=fread((char *)buf,1,64,fp))==64) {
+    block(st,buf);
+    count+=64;
+  }
+  if (ferror(fp)) {
+    fclose(fp);
+    return -1;
+  }
+  fclose(fp);
+  count+=n;
+  buf[n++]=0x80;
+  if (n>56) {
+    while (n<64) buf[n++]=0;
+    block(st,buf);
+    n=0;
+  }
+  while (n<56) buf[n++]=0;
+  bigend(buf+56,sr(count,29));
+  bigend(buf+60,sl(count,3));
+  block(st,buf);
+  for (i=0;i<8;i++) bigend(out+4*i,st[i]);
+  return 0;
+}
+
+int
+dp_sha256(path,hex)
+char *path,*hex;
+{
+  static char digits[]="0123456789abcdef";
+  byte raw[32];
+  int i;
+  if (digest(path,raw)<0) return -1;
+  for (i=0;i<32;i++) {
+    *hex++=digits[raw[i]>>4];
+    *hex++=digits[raw[i]&15];
+  }
+  *hex=0;
+  return 0;
+}
+
+/* Montgomery multiplication in radix 65536. Each inner sum fits in
+ * exactly 32 bits: (B-1)^2 + (B-1) + (B-1) = B^2-1. */
+#define NL 128
+static limb mod[NL], sig[NL], value[NL], product[2*NL+1];
+static limb neginv;
+
+static int
+compare(a,b)
+limb *a,*b;
+{
+  int i;
+  for (i=NL-1;i>=0;i--)
+    if (a[i]!=b[i]) return a[i]>b[i] ? 1 : -1;
+  return 0;
+}
+
+static void
+subtract(a,b)
+limb *a,*b;
+{
+  unsigned borrow,next;
+  int i;
+  borrow=0;
+  for (i=0;i<NL;i++) {
+    next=(a[i]<b[i]) || ((a[i]==b[i]) && borrow);
+    a[i]=a[i]-b[i]-borrow;
+    borrow=next;
+  }
+}
+
+static void
+mont(a,b)
+limb *a,*b;
+{
+  int i,j,k;
+  limb m;
+  word32 x,carry;
+
+  for (i=0;i<=2*NL;i++) product[i]=0;
+  for (i=0;i<NL;i++) {
+    carry=0;
+    for (j=0;j<NL;j++) {
+      x=(word32)a[i]*b[j]+product[i+j]+carry;
+      product[i+j]=x;
+      carry=sr(x,16);
+    }
+    product[i+NL]=carry;
+  }
+  for (i=0;i<NL;i++) {
+    m=(unsigned)product[i]*neginv;
+    carry=0;
+    for (j=0;j<NL;j++) {
+      x=(word32)m*mod[j]+product[i+j]+carry;
+      product[i+j]=x;
+      carry=sr(x,16);
+    }
+    k=i+NL;
+    while (carry) {
+      x=(word32)product[k]+carry;
+      product[k++]=x;
+      carry=sr(x,16);
+    }
+  }
+  for (i=0;i<NL;i++) a[i]=product[i+NL];
+  if (product[2*NL] || compare(a,mod)>=0) subtract(a,mod);
+}
+
+static void
+power()
+{
+  int i,j;
+  unsigned carry,next,inverse,bit;
+  inverse=1;
+  for (i=1;i<16;i++) {
+    bit=(unsigned)1<<i;
+    if (((unsigned)mod[0]*inverse)&bit) inverse+=bit;
+  }
+  neginv=0-inverse;
+  for (j=0;j<NL;j++) value[j]=sig[j];
+  /* Convert s to s*R mod N by doubling. No precomputed key constants. */
+  for (i=0;i<16*NL;i++) {
+    carry=0;
+    for (j=0;j<NL;j++) {
+      next=value[j]>>15;
+      value[j]=((unsigned)value[j]<<1)|carry;
+      carry=next;
+    }
+    if (carry || compare(value,mod)>=0) subtract(value,mod);
+  }
+  for (i=0;i<16;i++) mont(value,value);
+  /* Multiply by unconverted s to leave Montgomery representation. */
+  mont(value,sig);
+}
+
+static int
+nibble(c)
+int c;
+{
+  if (c>='0' && c<='9') return c-'0';
+  if (c>='A' && c<='F') return c-'A'+10;
+  if (c>='a' && c<='f') return c-'a'+10;
+  return -1;
+}
+
+static int
+readnum(path,number,hex)
+char *path;
+limb *number;
+int hex;
+{
+  FILE *fp;
+  int i,c,h,l;
+  fp=fopen(path,"r");
+  if (!fp) return -1;
+  for (i=255;i>=0;i--) {
+    c=getc(fp);
+    if (hex) {
+      h=nibble(c); l=nibble(getc(fp));
+      if (h<0 || l<0) break;
+      c=h*16+l;
+    } else if (c==EOF) break;
+    if (i&1) number[i/2]=(unsigned)c<<8;
+    else number[i/2]|=c;
+  }
+  c=getc(fp);
+  if (hex && c=='\n') c=getc(fp);
+  if (i>=0 || c!=EOF || ferror(fp)) {
+    fclose(fp);
+    errno=EINVAL;
+    return -1;
+  }
+  fclose(fp);
+  return 0;
+}
+
+int
+dp_verify(indexpath,sigpath,keypath)
+char *indexpath,*sigpath,*keypath;
+{
+  static byte prefix[]={
+    0x30,0x31,0x30,0x0d,0x06,0x09,0x60,0x86,0x48,0x01,
+    0x65,0x03,0x04,0x02,0x01,0x05,0x00,0x04,0x20
+  };
+  byte hash[32],expected,actual;
+  int i,k;
+  if (readnum(keypath,mod,1)<0 || readnum(sigpath,sig,0)<0 ||
+      digest(indexpath,hash)<0) return -1;
+  if (!(mod[127]&0x8000) || !(mod[0]&1) || compare(sig,mod)>=0)
+    goto invalid;
+  power();
+  /* Match the complete RFC 8017 EMSA-PKCS1-v1_5 SHA-256 encoding,
+   * including every padding byte and the DER DigestInfo header. */
+  for (i=0;i<256;i++) {
+    k=255-i;
+    if (k&1) actual=value[k/2]>>8;
+    else actual=value[k/2];
+    if (i==0 || i==204) expected=0;
+    else if (i==1) expected=1;
+    else if (i<204) expected=0xff;
+    else if (i<224) expected=prefix[i-205];
+    else expected=hash[i-224];
+    if (actual!=expected) goto invalid;
+  }
+  return 0;
+invalid:
+  errno=EINVAL;
+  return -1;
+}
