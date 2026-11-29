@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <grp.h>
 #include "pkg.h"
 
 #define PATHSZ 256
@@ -94,7 +95,7 @@ char *p;
     if (!strcmp(p, "lib") || !strcmp(p, "etc") || !strcmp(p, "bin") ||
         !strcmp(p, "lib/dpak") || !strncmp(p,"lib/dpak/",9) ||
         !strcmp(p, "etc/dpak.conf") || !strcmp(p, "etc/dpak.pub") ||
-        !strcmp(p, "bin/dpak") || !strncmp(p,"bin/dpak/",9) ||
+        !strcmp(p,"man/cat1/dpak.0") || !strcmp(p, "bin/dpak") || !strncmp(p,"bin/dpak/",9) ||
         !strncmp(p,"etc/dpak.conf/",14) || !strncmp(p,"etc/dpak.pub/",13)) return 0;
     return 1;
 }
@@ -144,6 +145,43 @@ int create;
         *p = 0;
         if (directory(path,create) < 0) return -1;
         *p = '/';
+    }
+    return 0;
+}
+
+/* Called under the package lock. Refresh the standalone client's own page
+ * only when it differs, using a same-directory rename for atomic replacement. */
+int
+pmanual()
+{
+    static char *lines[] = {
+#include "mantext.h"
+        NULL
+    };
+    char dest[PATHSZ], tmp[PATHSZ], buf[128], **p;
+    FILE *fp;
+    int fd, bad;
+    if (parents("man/cat1/dpak.0",1) < 0) return -1;
+    sprintf(dest,"%s/man/cat1/dpak.0",prefix);
+    fp = fopen(dest,"r");
+    if (fp) {
+        for (p=lines; *p; p++)
+            if (!fgets(buf,sizeof(buf),fp) || strcmp(buf,*p)) break;
+        bad = *p || getc(fp) != EOF || ferror(fp);
+        fclose(fp);
+        if (!bad) return 0;
+    } else if (errno != ENOENT) return syserr(dest);
+    sprintf(tmp,"%s/man/cat1/.dpak.new",prefix);
+    if (unlink(tmp) < 0 && errno != ENOENT) return syserr(tmp);
+    fd = open(tmp,O_WRONLY|O_CREAT|O_EXCL,0644);
+    if (fd < 0) return syserr(tmp);
+    if ((fp=fdopen(fd,"w")) == NULL) {
+        close(fd); unlink(tmp); return syserr(tmp);
+    }
+    for (p=lines; *p; p++) if (fputs(*p,fp) == EOF) break;
+    bad = *p != NULL || fchmod(fd,0644) < 0;
+    if (fclose(fp) == EOF || bad || rename(tmp,dest) < 0) {
+        unlink(tmp); return syserr(dest);
     }
     return 0;
 }
@@ -209,6 +247,17 @@ unsigned long *value;
     return 0;
 }
 
+/* Elevated modes are reserved for these two package entry points. */
+static int
+validmode(path, mode)
+char *path;
+long mode;
+{
+    return mode == 0644 || mode == 0755 ||
+        (mode == 04755 && !strcmp(path,"bin/sudo")) ||
+        (mode == 02755 && !strcmp(path,"bin/top"));
+}
+
 static int
 row(fp,it)
 FILE *fp;
@@ -222,7 +271,7 @@ struct item *it;
     p = buf;
     if (number(&p,8,4,&mode) || number(&p,10,10,&size) ||
         number(&p,16,8,&it->crc) || !pathok(p) ||
-        (mode != 0644 && mode != 0755))
+        !validmode(p,mode))
         return fail("invalid receipt entry",buf);
     it->mode = (unsigned)mode;
     it->size = (long)size;
@@ -262,6 +311,11 @@ struct item *it;
     unsigned long crc;
     if (lstat(path,&st) < 0 || !REG(st) || st.st_size != it->size ||
         (st.st_mode & 07777) != it->mode) return 0;
+    if ((it->mode & 06000) && st.st_uid != 0) return 0;
+    if (it->mode == 02755) {
+        struct group *group = getgrnam("kmem");
+        if (!group || st.st_gid != group->gr_gid) return 0;
+    }
     fd = open(path,O_RDONLY);
     if (fd < 0) return 0;
     crc = 0xffffffffL;
@@ -390,8 +444,8 @@ int n;
 }
 
 static int
-unpack(archive,receipt)
-char *archive;
+unpack(name,archive,receipt)
+char *name,*archive;
 FILE *receipt;
 {
     int fd,n,rc,i,count,in;
@@ -423,7 +477,9 @@ FILE *receipt;
         strcpy(rel,(char *)block);
         size = octal(block+124,12);
         mode = octal(block+100,8);
-        if (size < 0 || (mode != 0644 && mode != 0755) || !pathok(rel)) {
+        if (size < 0 || !validmode(rel,mode) || !pathok(rel) ||
+            ((mode & 06000) && (geteuid() != 0 || strcmp(prefix,"/usr/local") ||
+              strcmp(rel+4,name) || directory("/usr",0) < 0))) {
             fail("unsupported archive member",rel);
             goto out;
         }
@@ -439,7 +495,14 @@ FILE *receipt;
             if (write(fd,(char *)block,n) != n) { syserr(dst); goto out; }
             left -= n;
         }
-        in = chmod(dst,(int)mode);
+        if (mode == 02755) {
+            struct group *group = getgrnam("kmem");
+            if (!group || fchown(fd,0,group->gr_gid) < 0) {
+                fail("cannot set kmem group",rel);
+                goto out;
+            }
+        }
+        in = fchmod(fd,(int)mode);
         if (close(fd) < 0) in = -1;
         fd = -1;
         if (in < 0) { syserr(dst); goto out; }
@@ -726,7 +789,7 @@ char *name,*version,*archive,*deps;
         fp = fopen(next,"w");
         if (!fp) { syserr(next); goto failed; }
         fprintf(fp,"%s\n%s\n",version,*deps ? deps : "-");
-        rc = unpack(archive,fp);
+        rc = unpack(name,archive,fp);
         closed = fclose(fp);
         if (rc < 0) goto failed;
         if (closed < 0 || chmod(next,0644) < 0 || link(next,commit) < 0) {

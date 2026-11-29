@@ -14,9 +14,19 @@ bsd = tools.parents[1]
 ports = {
     "dry": ("2.2.1", "Dhrystone 2.2 benchmark and integer-only dry29 variant"),
     "ksh": ("5.2.14", "PD Korn shell with job control and command-line editing"),
-    "links": ("1.0.12", "Links 1.00pre12 HTTP and local HTML browser for split-I/D PDP-11s"),
+    "links": ("1.0.12", "Links 1.00pre12 HTTP and local HTML browser for split-I/D PDP11"),
     "nfsd": ("1.0", "NFSv3 server with MOUNT and portmapper"),
     "novi": ("1.0", "Disk-backed full-screen editor for VT100 terminals"),
+    "sudo": ("1.0", "Run a command as another user (wheel members only)"),
+    "matrix": ("1.0", "Matrix rain with a downloadable VT220 katakana font"),
+    "matrix2": ("1.0", "Matrix rain using the terminal's standard characters"),
+    "wget": ("1.0", "Fetch an HTTP response, including headers, to stdout"),
+    "vmsieve": ("1.0", "Prime sieve using virtual-memory backing"),
+    "top": ("1.0", "Interactive CPU, memory and process monitor"),
+    "sieve": ("1.0", "In-memory prime sieve benchmark"),
+    "segsieve": ("1.0", "Segmented prime sieve benchmark"),
+    "rzsz": ("3.48", "Send and receive files using ZMODEM"),
+    "pdpfetch": ("1.0", "Display PDP-11 hardware and 2.11BSD system information"),
 }
 
 
@@ -36,7 +46,7 @@ def program(source, dest):
 
 def stage(name, build, root):
     section = "8" if name == "nfsd" else "1"
-    for cmd in (("dry", "dry29") if name == "dry" else (name,)):
+    for cmd in {"dry": ("dry", "dry29"), "rzsz": ("rz", "sz")}.get(name, (name,)):
         dest = root / ("sbin" if name == "nfsd" else "bin") / cmd
         if name == "links":
             prefix = root / "lib/links"
@@ -48,6 +58,14 @@ def stage(name, build, root):
             dest.chmod(0o755)
         else:
             program(build / cmd, dest)
+        if name in ("matrix", "matrix2"):
+            copy(bsd / "screensavers" / (name + ".c"), root / "share" / name / (name + ".c"))
+            copy(bsd / "links/upstream/COPYING", root / "share" / name / "COPYING")
+        if name == "rzsz" and cmd == "rz":
+            for source in [*(bsd / name).glob("*.c"), *(bsd / name).glob("*.h"), bsd / name / "Makefile"]:
+                copy(source, root / "share/rzsz/src" / source.name)
+            for doc in [*sorted((bsd / name).glob("*.doc")), *(bsd / name / f for f in ("COPYING", "README", "mailer.rz"))]:
+                copy(doc, root / "share/rzsz" / doc.name)
         man = root / ("man/man" + section) / (cmd + "." + section)
         cat = root / ("man/cat" + section) / (cmd + ".0")
         cat.parent.mkdir(parents=True, exist_ok=True)
@@ -59,9 +77,16 @@ def stage(name, build, root):
             for f in ("LICENSE.txt", "alloc.c", "bsdstrl.c", "sigact.c"):
                 copy(bsd / "ksh" / f, root / "share/ksh" / f)
         else:
-            copy(bsd / name / (name + "." + section), man)
+            project = "screensavers" if name in ("matrix", "matrix2") else name
+            copy(bsd / project / ((cmd if name == "rzsz" else name) + "." + section), man)
             with cat.open("wb") as out:
                 subprocess.run(["mandoc", "-Tascii", man], stdout=out, check=True)
+
+    if name == "rzsz":
+        page = root / "man/man1/rzsz.1"
+        copy(bsd / "rzsz/rzsz.1", page)
+        with (root / "man/cat1/rzsz.0").open("wb") as out:
+            subprocess.run(["mandoc", "-Tascii", page], stdout=out, check=True)
 
 
 def links_source(output):
@@ -90,7 +115,7 @@ def main():
         version, summary = ports[name]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "root"
-            stage(name, args.build / name, root)
+            stage(name, args.build / ("screensavers" if name in ("matrix", "matrix2") else name), root)
             options = []
             if name == "links":
                 # Ship corresponding tracked sources, build tools and the shared port header.

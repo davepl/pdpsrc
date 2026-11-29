@@ -31,6 +31,7 @@ with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
     stage = Path(tmp) / "stage"
     stage.mkdir()
     for src, name, mode in [(args.binary, "dpak", 0o755), (args.key, "repo.pub", 0o644),
+                            (project / "dpak.0", "dpak.0", 0o644),
                             (project / "tools/install.sh", "install.sh", 0o755)]:
         shutil.copyfile(src, stage / name)
         (stage / name).chmod(mode)

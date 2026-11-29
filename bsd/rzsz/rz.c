@@ -76,6 +76,7 @@ char *Copyrrz = "Copyright 1997 Omen Technology Inc All Rights Reserved";
 #include <signal.h>
 #include <ctype.h>
 #include <errno.h>
+#include <fcntl.h>
 extern int errno;
 #ifdef POSIX
 #include <time.h>
@@ -84,8 +85,8 @@ extern int errno;
 
 int chkinvok(), usage(), wcreceive(), tryz(), rzfiles(), wcrxpn();
 int procheader(), checkpath(), wcrx(), wcgetsec(), putsec(), closeit();
-int openit(), make_dirs(), sys2(), rzfile();
-void exec2();
+int openit(), make_dirs(), rzfile();
+
 
 #define OK 0
 #define FALSE 0
@@ -318,11 +319,6 @@ char *argv[];
 	if (Batch && npats)
 		usage();
 	if (Verbose) {
-		if (freopen(LOGFILE, "a", stderr)==NULL)
-			if (freopen(LOGFILE2, "a", stderr)==NULL) {
-				fprintf(stderr, "Can't open log file!\n");
-				exit(2);
-			}
 		setbuf(stderr, NULL);
 		fprintf(stderr, "argv[0]=%s Progname=%s\n", virgin, Progname);
 	}
@@ -414,6 +410,7 @@ char **argp;
 				goto fubar;
 		} else {
 			for (;;) {
+				memset(secbuf, 0, 1025);
 				if (wcrxpn(secbuf)== ERROR)
 					goto fubar;
 				if (secbuf[0]==0)
@@ -427,6 +424,7 @@ char **argp;
 	} else {
 		Bytesleft = DEFBYTL; Filemode = 0; Modtime = 0L;
 
+		if (strlen(*argp) >= sizeof(Pathname)) goto fubar;
 		procheader(""); strcpy(Pathname, *argp); checkpath(Pathname);
 		fprintf(stderr, "\nrz: ready to receive %s\r\n", Pathname);
 		if ((fout=fopen(Pathname, "w")) == NULL)
@@ -664,7 +662,14 @@ char *name;
 	if (!name || !*name)
 		return 0;
 
-	p = name + 1 + strlen(name);
+	/* A peer may supply a plain new filename only. Bound both
+	 * strings within the protocol buffer before parsing metadata. */
+	for (p = name; p < name + PATHLEN && *p; p++)
+		if ((unsigned char)*p < 32 || *p == 127 || *p == '/') return ZSKIP;
+	if (p == name + PATHLEN || name[0] == '.' || !strcmp(name, "-")) return ZSKIP;
+	secbuf[1024] = 0;
+	p++;
+
 	if (*p) {	/* file coming from Unix or DOS system */
 		sscanf(p, "%ld%lo%o%lo%ld%ld%d%d",
 		  &Bytesleft, &Modtime, &Filemode,
@@ -691,55 +696,12 @@ char *name;
 	strcpy(Pathname, name);
 	checkpath(name);
 
-	if (*name && stat(name, &f)!= -1) {
-		zmanag &= ZMMASK;
-		if (zmanag==ZMPROT)
-			goto skipfile;
-		vfile("Current %s is %ld %lo", name, (long) f.st_size,
-		  (long) f.st_mtime);
-		if (Thisbinary && zconv==ZCRESUM) {
-			rxbytes = f.st_size & ~511;
-			if (Bytesleft < rxbytes) {
-				rxbytes = 0;  goto doopen;
-			} else
-				openit(name, "r+");
-			if ( !fout)
-				return ZFERR;
-			if (fseek(fout, rxbytes, 0)) {
-				closeit();
-				return ZFERR;
-			}
-			vfile("Crash recovery at %ld", rxbytes);
-			return 0;
-		}
-		switch (zmanag & ZMMASK) {
-		case ZMNEWL:
-			if (Bytesleft > f.st_size)
-				goto doopen;
-		case ZMNEW:
-			if ((f.st_mtime+1) >= Modtime)
-				goto skipfile;
-			goto doopen;
-		case ZMCLOB:
-		case ZMAPND:
-			goto doopen;
-		default:
-			goto skipfile;
-		}
-	} else if (zmanag & ZMSKNOLOC) {
-skipfile:
-		vfile("Skipping %s", name);
-		return ZSKIP;
+	{
+		int fd = open(name, O_WRONLY|O_CREAT|O_EXCL, 0600);
+		if (fd < 0) return errno == EEXIST ? ZSKIP : ZFERR;
+		fout = fdopen(fd, "w");
+		if (!fout) { close(fd); return ZFERR; }
 	}
-doopen:
-	openit(name, openmode);
-#ifdef MD
-	if ( !fout)
-		if (make_dirs(name))
-			openit(name, openmode);
-#endif
-	if ( !fout)
-		return ZFERR;
 	return 0;
 }
 
@@ -993,7 +955,6 @@ ackbibi()
 tryz()
 {
 	register c, n;
-	register cmdzack1flg;
 
 	if (Nozmodem)		/* Check for "rb" program name */
 		return 0;
@@ -1036,6 +997,7 @@ again:
 			if (Rxhdr[ZF3] & ZCANVHDR)
 				Usevhdrs = TRUE;
 			tryzhdrtype = ZRINIT;
+			memset(secbuf, 0, 1025);
 			c = zrdata(secbuf, 1024);
 			if (c == GOTCRCW)
 				return ZFILE;
@@ -1055,32 +1017,8 @@ again:
 			zshhdr(4,ZACK, Txhdr);
 			goto again;
 		case ZCOMMAND:
-#ifdef REGISTERED
-			/* Enabling this code without registering is theft */
-			if (Restricted) {
-				sprintf(endmsg, "ZCOMMAND Restricted.");
-				return ERROR;
-			}
-#endif
-			cmdzack1flg = Rxhdr[ZF0];
-			if (zrdata(secbuf, 1024) == GOTCRCW) {
-				void exec2();
-
-				if (cmdzack1flg & ZCACK1)
-					stohdr(0L);
-				else
-					stohdr((long)sys2(secbuf));
-				purgeline();	/* dump impatient questions */
-				do {
-					zshhdr(4,ZCOMPL, Txhdr);
-				}
-				while (++errors<20 && zgethdr(Rxhdr) != ZFIN);
-				ackbibi();
-				if (cmdzack1flg & ZCACK1)
-					exec2(secbuf);
-				return ZCOMPL;
-			}
-			zshhdr(4,ZNAK, Txhdr); goto again;
+			fprintf(stderr, "rz: remote commands disabled\n");
+			return ERROR;
 		case ZCOMPL:
 			goto again;
 		default:
@@ -1338,50 +1276,10 @@ closeit()
 		fprintf(stderr, "File close ERROR\n");
 		return ERROR;
 	}
-	if (Modtime) {
-#ifdef POSIX
-		timep.actime = time(NULL);
-		timep.modtime = Modtime;
-		utime(Pathname, &timep);
-#else
-		timep[0] = time(NULL);
-		timep[1] = Modtime;
-		utime(Pathname, timep);
-#endif
-	}
-	if (
-#ifdef POSIX
-	S_ISREG(Filemode)
-#else
-	(Filemode&S_IFMT) == S_IFREG
-#endif
-	)
-		chmod(Pathname, (unsigned short)(07777 & Filemode));
 	return OK;
 }
 
 
-/*
- * Strip leading ! if present, do shell escape. 
- */
-sys2(s)
-register char *s;
-{
-	if (*s == '!')
-		++s;
-	return system(s);
-}
-/*
- * Strip leading ! if present, do exec.
- */
-void
-exec2(s)
-register char *s;
-{
-	if (*s == '!')
-		++s;
-	mode(0);
-	execl("/bin/sh", "sh", "-c", s);
-}
+
 
 /* End of rz.c */

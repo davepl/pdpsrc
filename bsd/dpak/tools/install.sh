@@ -23,7 +23,7 @@ then
         exit 1
     fi
 fi
-for dir in "$localdir" "$keydir"
+for dir in "$localdir" "$keydir" "$localdir/man" "$localdir/man/cat1"
 do
     if test -d "$dir"
     then
@@ -44,6 +44,7 @@ then
 else
     cp repo.pub "$keynew" && chmod 644 "$keynew" && mv "$keynew" "$keydir/dpak.pub" || exit 1
 fi
+cp dpak.0 "$keynew" && chmod 644 "$keynew" && mv "$keynew" "$localdir/man/cat1/dpak.0" || exit 1
 mv "$binnew" "$bindir/dpak" || exit 1
 echo "Installed $bindir/dpak"
 echo 'In csh, type rehash to refresh command lookup.'

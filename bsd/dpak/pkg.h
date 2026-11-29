@@ -10,3 +10,4 @@
 #define pkg_names pnames
 extern int pinst(), premove(), plist(), pfiles(), pvers(), pverify();
 extern int pdeps(), plock(), pnames();
+extern int pmanual();

@@ -1,0 +1,8 @@
+.TH WGET 1
+.SH NAME
+wget \- Fetch an HTTP response, including headers, to stdout
+.SH SYNOPSIS
+.B wget
+host port /path
+.SH DESCRIPTION
+Write the complete HTTP/1.0 response, including headers, to standard output. For example, wget pdp1173.com 80 /dpak/INDEX. Binary bodies are copied unchanged. HTTP error responses are also copied; the exit status reports transport errors. HTTPS and redirect following are unavailable.

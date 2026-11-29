@@ -44,6 +44,11 @@ with tempfile.TemporaryDirectory() as scratch:
     publish("core", "1.9", "share/core")
     publish("demo", "1.0", "bin/demo", "core")
     dp("install", "demo")
+    manual = root / "man/cat1/dpak.0"
+    assert manual.read_bytes() == (project / "dpak.0").read_bytes()
+    manual.unlink()
+    dp("update")
+    assert manual.read_bytes() == (project / "dpak.0").read_bytes()
     assert set(dp("list").splitlines()) == {"core\t1.9", "demo\t1.0"}
     assert "demo" in dp("search", "DEMO")
     assert "Depends: core" in dp("info", "demo")

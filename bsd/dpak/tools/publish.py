@@ -31,7 +31,7 @@ def digest(path):
     return result.hexdigest()
 
 
-def make_tar(root, output):
+def make_tar(root, output, package=None):
     """Write the original 512-byte tar header, with ordinary files only."""
     require(root.is_dir() and not root.is_symlink(), f"invalid staging directory: {root}")
     count = 0
@@ -44,13 +44,17 @@ def make_tar(root, output):
             require(stat.S_ISREG(info.st_mode), f"unsupported file type: {rel}")
             require(all(COMPONENT.fullmatch(part) for part in rel.parts), f"invalid path: {rel}")
             require(rel.parts[:2] != ("lib", "dpak"), f"reserved path: {rel}")
-            require(str(rel) not in ("lib", "etc", "bin", "bin/dpak", "etc/dpak.pub", "etc/dpak.conf"),
+            require(str(rel) not in ("lib", "etc", "bin", "bin/dpak", "man/cat1/dpak.0", "etc/dpak.pub", "etc/dpak.conf"),
                     f"reserved path: {rel}")
             name = rel.as_posix().encode("ascii")
             require(len(name) < 100, f"path too long: {rel}")
             padded = (info.st_size + 511) // 512 * 512
             require(tar.tell() + 512 + padded + 1024 <= MAX_ARCHIVE, "archive exceeds 8 MiB")
             mode = 0o755 if info.st_mode & 0o111 else 0o644
+            if (package, name) == ("sudo", b"bin/sudo"):
+                mode = 0o4755
+            elif (package, name) == ("top", b"bin/top"):
+                mode = 0o2755
             header = bytearray(512)
             header[:len(name)] = name
             header[100:148] = ("%07o\0%07o\0%07o\0%011o\0%011o\0" %
@@ -90,6 +94,9 @@ def publish(args):
     deps = ",".join(sorted(args.depends)) or "-"
     require(len(deps) <= 255, "dependencies exceed 255 bytes")
     require(re.fullmatch(r"[ -~]{1,255}", args.summary), "summary must be printable ASCII (1..255)")
+    require(len(args.summary) <= 63 and
+            len(f"{args.name}\t{args.version}\t{args.summary}".expandtabs(8)) <= 79,
+            "summary must fit in a single 80-column search result")
     base = args.name + "-" + args.version
     archive = base + ".tar"
     require(len(archive) <= 95, "archive filename exceeds 95 bytes")
@@ -134,7 +141,7 @@ def publish(args):
                 fields = line.split("\t")
                 require(len(fields) == 7 and fields[0] not in rows, "invalid existing INDEX")
                 rows[fields[0]] = line
-        make_tar(args.root, tmp / archive)
+        make_tar(args.root, tmp / archive, args.name)
         if args.source:
             srcname = base + "-src.tar"
             make_tar(args.source, tmp / srcname)

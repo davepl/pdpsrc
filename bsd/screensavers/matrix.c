@@ -161,6 +161,9 @@ void loadMatrixSoftfont()
 }
 
 /* Signal handler to restore the cursor and reset scrolling region */
+static volatile int stopping;
+static void request_stop(int sig) { stopping = 1; }
+
 void restore_on_exit(signum)
 int signum;
 {
@@ -257,8 +260,8 @@ int main()
         trail_length = SCREEN_HEIGHT - 10;
         
     /* Install signal handlers */
-    signal(SIGINT, restore_on_exit);
-    signal(SIGTERM, restore_on_exit);
+    signal(SIGINT, request_stop);
+    signal(SIGTERM, request_stop);
 
     /* Hide the cursor */
     puts("\033[?25l");
@@ -278,7 +281,7 @@ int main()
     /* Get the terminal size */
     get_terminal_size();
 
-    for (;;) {
+    while (!stopping) {
         /* Start a new trail periodically */
         if (trail_timer % spawn_rate == 0) {
             start_new_trail(trail_length);
@@ -298,7 +301,7 @@ int main()
         usleep(50000); /* 50ms delay on NetBSD */
 #endif
 
-        trail_timer++;
+        trail_timer = (trail_timer + 1) % spawn_rate;
     }
 
     /* Normally never reached */

@@ -405,11 +405,6 @@ char *argv[];
 	if (npats < 1 && !Command && !Test) 
 		usage();
 	if (Verbose) {
-		if (freopen(LOGFILE, "a", stderr)==NULL)
-			if (freopen(LOGFILE2, "a", stderr)==NULL) {
-				printf("Can't open log file!");
-				exit(2);
-			}
 		setbuf(stderr, NULL);
 	}
 	vfile("%s %s for %s tty=%s\n", Progname, VERSION, OS, Nametty);
@@ -552,6 +547,7 @@ char *oname;
 	struct stat f;
 	char name[PATHLEN];
 
+	if (strlen(oname) >= sizeof(name)-1) return ERROR;
 	strcpy(name, oname);
 	vfile("wcs: name=%s", name);
 
@@ -566,8 +562,10 @@ char *oname;
 
 #ifdef TXBSIZE
 	if ( !strcmp(name, "-")) {
-		if ((p = getenv("ONAME")) && *p)
+		if ((p = getenv("ONAME")) && *p) {
+			if (strlen(p) >= sizeof(name)-1) return ERROR;
 			strcpy(name, p);
+		}
 		else
 			sprintf(name, "s%d.sz", getpid());
 		in = stdin;
@@ -1596,7 +1594,7 @@ listen:
 			return OK;
 		case ZRQINIT:
 			vfile("******** RZ *******");
-			system("rz");
+			return ERROR;
 			vfile("******** SZ *******");
 			goto listen;
 		}

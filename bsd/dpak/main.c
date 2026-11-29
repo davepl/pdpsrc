@@ -342,6 +342,7 @@ char **argv;
         return usage();
     for (i=2; i<argc; i++) if (!ident(argv[i],63)) return usage();
     if (pkg_lock()) return 1;
+    if ((!strcmp(cmd,"update") || !strcmp(cmd,"install")) && pmanual()) return 1;
     if (!strcmp(cmd,"remove")) {
         for (i=2; i<argc && !n; i++) {
             n = pkg_remove(argv[i]);

@@ -1,0 +1,8 @@
+.TH SUDO 1
+.SH NAME
+sudo \- Run a command as another user (wheel members only)
+.SH SYNOPSIS
+.B sudo
+[-u user] command [argument ...]
+.SH DESCRIPTION
+Root and members of group zero (wheel) may run commands without a password. The default target is root. The program sets the target user and group list and runs the command with a fixed system PATH and TERM=vt100. Use an absolute pathname for commands outside the system PATH. There is no sudoers file.

@@ -35,7 +35,7 @@ chmod 755 dpak.new
 
 The executable also runs from another directory as `./dpak`. If an older copy is already installed in `/usr/bin`, invoke the new one by its full path or replace the existing copy there. Package files still install under `/usr/local`. The normal shell PATH setup is below.
 
-The standalone binary in this release is 39,912 bytes. Its SHA-256 is `a279a5a3714840b2b82816a14de0de6f9157b98c6ecc2e1c0d83e6ef5e625ee8`. On a Mac, use `shasum -a 256 dpak` before transferring it.
+The standalone binary in this release is 43,228 bytes. Its SHA-256 is `802bb6dfc7fc2714f7daab7f7d4cf60f78db6f34f6bfe5e59bd96c2548ead1b0`. On a Mac, use `shasum -a 256 dpak` before transferring it.
 
 The initial executable is the trust anchor. Use a trusted LAN for plain FTP, or download the GitHub binary over HTTPS on a modern machine and transfer it to the PDP in binary mode. Once running, dpak authenticates the catalog and checks each downloaded package. An altered bootstrap executable could skip those checks.
 
@@ -162,11 +162,15 @@ The default package repository is `http://pdp1173.com/dpak`. For a different mir
 
 ## Package manuals
 
-After installing a package, run `man -M /usr/local/man novi` (substitute the command name). Preformatted pages are included for the native manual reader. For the NFS server use `man -M /usr/local/man nfsd`. Installation places the daemon at `/usr/local/sbin/nfsd`. Choose and configure exports before starting it. The packaged shell is available at `/usr/local/bin/ksh`.
+The script bootstrap installs `man dpak` immediately. With a standalone binary, run `dpak update` or `dpak install` as root to install the embedded page. A subsequent update restores a missing page. Stock 2.11BSD searches `/usr/local/man` automatically. After installing a package, run `man novi` (substitute the command name). If your login overrides MANPATH, include `/usr/local/man` or use `man -M /usr/local/man novi`. Preformatted pages are included for the native manual reader. For the NFS server use `man nfsd`. Installation places the daemon at `/usr/local/sbin/nfsd`. Choose and configure exports before starting it. The packaged shell is available at `/usr/local/bin/ksh`.
 
 Run `dpak update` before looking for newly published packages. Use `dpak search` to see the current catalog and `dpak files name` to see exactly where a package installed its programs and manuals.
 
-### Rebuilding the five native packages
+The catalog includes three prime benchmarks (`sieve`, `segsieve`, `vmsieve`), `wget` for plain HTTP, `pdpfetch` for system information, and `rzsz` for ZMODEM transfers. The last package installs `rz` and `sz` with their respective manuals and the original distribution terms. Choose `matrix` for VT220 downloadable katakana or `matrix2` for terminals with standard characters.
+
+Install the current standalone dpak before installing `sudo` or `top` with an older client. Check `which dpak` to see which copy the shell runs. The two packages require installation by root in the standard prefix. The passwordless `sudo` grants wheel members command execution as any account. The process monitor `top` uses group kmem for its kernel reads.
+
+### Rebuilding native packages
 
 Build in a separate copy of the repository on the PDP. Retain the `bsd/` directory structure and its shared `pdp11_unistd.h`. In `dry/` run `cc -O -DBSD211 -o dry dry.c` and `cc -O -o dry29 dry29.c`. Use the Minerva or Mentec instructions in [the ksh README](../ksh/README.md) to build both the shell and its manual. In `links/` run `make native` and `sh tests/native-smoke.sh`. In `nfsd/` run `make` with its default compiler flags. In `novi/` run `make` and `make test`.
 
@@ -174,7 +178,7 @@ On the release host, copy the native build products back into their project subd
 
 ```sh
 python3 tools/publish-ports.py --build /path/to/native/bsd --repo /path/to/staging \
-    --key /private/path/repository.pem dry ksh links nfsd novi
+    --key /private/path/repository.pem dry ksh links nfsd novi sudo matrix matrix2 wget vmsieve top sieve segsieve rzsz pdpfetch
 python3 tools/deploy-caddy.py /path/to/staging
 ```
 

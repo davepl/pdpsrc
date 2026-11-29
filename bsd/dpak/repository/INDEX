@@ -1,6 +1,16 @@
 dry	2.2.1	dry-2.2.1.tar	37376	5d86021bbb83324d71ae0481a84b5a58ce66cd02390c0c2e9cb33f8e92de6990	-	Dhrystone 2.2 benchmark and integer-only dry29 variant
 ksh	5.2.14	ksh-5.2.14.tar	498688	e0fd8a9c2cd9273e80ef1ab684fa8cd71f0e63c31ad632084d0439e72df92dfe	-	PD Korn shell with job control and command-line editing
-links	1.0.12	links-1.0.12.tar	308736	e03fc4f61972cc4e059cfb358a96b723f816ed104711da5d6271e0023aa03ca9	-	Links 1.00pre12 HTTP and local HTML browser for split-I/D PDP-11s
+links	1.0.12	links-1.0.12.tar	308736	e03fc4f61972cc4e059cfb358a96b723f816ed104711da5d6271e0023aa03ca9	-	Links 1.00pre12 HTTP and local HTML browser for split-I/D PDP11
+matrix	1.0	matrix-1.0.tar	44544	103c27aeebf235e2d71f3e0931bff26a3d1c43e5cb4cbecaac98a36ee812266d	-	Matrix rain with a downloadable VT220 katakana font
+matrix2	1.0	matrix2-1.0.tar	38400	36c3c28b96d9fc1ae7cb7010a43cbdc85d98979366c13f19a7ea7343be7a1b57	-	Matrix rain using the terminal's standard characters
 nfsd	1.0	nfsd-1.0.tar	73728	e9b7f19e35bc07783a57dbb9823ee337919230ed38d7a88f3d57596b11ba5ba5	-	NFSv3 server with MOUNT and portmapper
 novi	1.0	novi-1.0.tar	29184	b5754c9c54e95991a0e19c1594a565e620667d2f5dfe7a56fa5dc535e93307e2	-	Disk-backed full-screen editor for VT100 terminals
-sine	1.0	sine-1.0.tar	12288	acb5abd625efb2d834910c7269d4f70413f33a2e648958c5aebbc5b2ef6890b5	-	Animated out-of-phase sine waves for a VT100-compatible terminal
+pdpfetch	1.0	pdpfetch-1.0.tar	36864	5f56d9e2650822892736004347bf69c9788b32ee77070e011542a6e121eb1f3a	-	Display PDP-11 hardware and 2.11BSD system information
+rzsz	3.48	rzsz-3.48.tar	328192	6f263a01f5b99c1f36a15c8cf1fc1b22a9f13fc0c16ebc35bd4dd88db4140e1c	-	Send and receive files using ZMODEM
+segsieve	1.0	segsieve-1.0.tar	19456	d03934764d4ae5e9c01270e94b1f9eb7ffe8563352a1e5c4f951d55dd1db98d0	-	Segmented prime sieve benchmark
+sieve	1.0	sieve-1.0.tar	18432	96b4b07ad2e03501afca8ff161d2621d7db0c7023e16924321f746dc1827c57d	-	In-memory prime sieve benchmark
+sine	1.0.1	sine-1.0.1.tar	14336	c1665e6c067474282c0d7bc06c8ee37e7dd7ba04166697a1ebf0d84d620760fc	-	Animated out-of-phase sine waves for VT100 terminals
+sudo	1.0	sudo-1.0.tar	35840	00ff5519389f4bb4d28d06a54ae6d4a4b7a1d4b90288617fdffaff95b9679f17	-	Run a command as another user (wheel members only)
+top	1.0	top-1.0.tar	39936	8df888e5ad0006536768d9287fa4c6ebd6e32795bce7fd863366c433eb8f0f82	-	Interactive CPU, memory and process monitor
+vmsieve	1.0	vmsieve-1.0.tar	24064	05f1ac89f7de96342257ebaf97787b7f27114eff93c406fec424e5697d17b569	-	Prime sieve using virtual-memory backing
+wget	1.0	wget-1.0.tar	27136	db5e42651f1ba8fed752251ff1ddf7953e7ddff1ec55d3cbb5cb6b8406a60949	-	Fetch an HTTP response, including headers, to stdout
