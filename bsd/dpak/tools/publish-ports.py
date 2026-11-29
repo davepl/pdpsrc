@@ -17,6 +17,8 @@ ports = {
     "links": ("1.0.12", "HTTP and local HTML browser for split-I/D PDP-11s"),
     "nfsd": ("1.0", "NFSv3 server with MOUNT and portmapper"),
     "novi": ("1.0", "Disk-backed full-screen editor for VT100 terminals"),
+    "smbd": ("1.0", "SMB 2.0.2 file server and password utility"),
+    "tmux": ("1.1", "Terminal multiplexer with detachable shell sessions"),
     "sudo": ("1.0", "Run a command as another user (wheel members only)"),
     "matrix": ("1.0", "Matrix rain with a downloadable VT220 katakana font"),
     "matrix2": ("1.0", "Matrix rain using the terminal's standard characters"),
@@ -45,9 +47,9 @@ def program(source, dest):
 
 
 def stage(name, build, root):
-    section = "8" if name == "nfsd" else "1"
-    for cmd in {"dry": ("dry", "dry29"), "rzsz": ("rz", "sz")}.get(name, (name,)):
-        dest = root / ("sbin" if name == "nfsd" else "bin") / cmd
+    section = "8" if name in ("nfsd", "smbd") else "1"
+    for cmd in {"dry": ("dry", "dry29"), "rzsz": ("rz", "sz"), "smbd": ("smbd", "smbpwd")}.get(name, (name,)):
+        dest = root / ("sbin" if section == "8" else "bin") / cmd
         if name == "links":
             prefix = root / "lib/links"
             program(build / "upstream/links-pdp", prefix / "links-pdp")
@@ -57,7 +59,12 @@ def stage(name, build, root):
             dest.write_text('#!/bin/sh\nexec /usr/local/lib/links/links-pdp "$@"\n')
             dest.chmod(0o755)
         else:
-            program(build / cmd, dest)
+            program(build / ("upstream" if name == "tmux" else ".") / cmd, dest)
+        if name == "tmux":
+            copy(bsd / name / "native/tmux.msg", root / "lib/tmux.msg")
+            copy(bsd / name / "LICENSE.md", root / "share/tmux/LICENSE.md")
+        if cmd in ("tmux", "smbd"):
+            copy(bsd / name / "README.md", root / "share" / name / "README.md")
         if name in ("matrix", "matrix2"):
             copy(bsd / "screensavers" / (name + ".c"), root / "share" / name / (name + ".c"))
             copy(bsd / "links/upstream/COPYING", root / "share" / name / "COPYING")
@@ -78,7 +85,7 @@ def stage(name, build, root):
                 copy(bsd / "ksh" / f, root / "share/ksh" / f)
         else:
             project = "screensavers" if name in ("matrix", "matrix2") else name
-            copy(bsd / project / ((cmd if name == "rzsz" else name) + "." + section), man)
+            copy(bsd / project / ((cmd if name in ("rzsz", "smbd") else name) + "." + section), man)
             with cat.open("wb") as out:
                 subprocess.run(["mandoc", "-Tascii", man], stdout=out, check=True)
 

@@ -302,6 +302,8 @@ tmux_msg_init(const char *argv0)
 		    n + dir + sizeof TMUX_MSG_NAME <= sizeof path) {
 			memcpy(path + n, argv0, dir);
 			memcpy(path + n + dir, TMUX_MSG_NAME, sizeof TMUX_MSG_NAME);
+			if (access(path, R_OK) != 0)
+				path[0] = '\0';
 		} else
 			path[0] = '\0';
 	}

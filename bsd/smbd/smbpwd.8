@@ -1,0 +1,18 @@
+.TH SMBPWD 8
+.SH NAME
+smbpwd \- create or replace an smbd password hash
+.SH SYNOPSIS
+.B smbpwd
+.I hash-file
+.SH DESCRIPTION
+Enter the password twice at the terminal. Input is hidden. The password
+must contain 1 to 256 printable ASCII characters. The utility writes an NT
+hash to a mode-0600 file and replaces the destination after both entries
+match. Protect the hash as you would the password.
+.PP
+Run as the intended owner inside a directory protected from other writers,
+outside the SMB export. For example, run
+.B /usr/local/sbin/smbpwd /etc/smbd/password.hash
+as root. Restart smbd with -H and the same pathname to load the new hash.
+.SH SEE ALSO
+smbd(8)

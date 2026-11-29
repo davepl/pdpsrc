@@ -146,6 +146,8 @@ The catalog includes three prime benchmarks (`sieve`, `segsieve`, `vmsieve`), `w
 
 Install the current standalone dpak before installing `sudo` or `top` with an older client. Check `which dpak` to see which copy the shell runs. The two packages require installation by root in the standard prefix. The passwordless `sudo` grants wheel members command execution as any account. The process monitor `top` uses group kmem for its kernel reads.
 
+Install `tmux` for detachable shell sessions (`man tmux`), or `smbd` for a read-only-by-default SMB 2.0.2 file server. The SMB package installs `smbd` and `smbpwd` in `/usr/local/sbin`. Read `man smbd` for account, export and random-pool setup before starting the daemon. To add either for the first time, run `dpak update` followed by `dpak install tmux smbd`. Later releases of installed packages are picked up by `dpak upgrade`.
+
 ### Rebuilding native packages
 
 Build in a separate copy of the repository on the PDP. Retain the `bsd/` directory structure and its shared `pdp11_unistd.h`. In `dry/` run `cc -O -DBSD211 -o dry dry.c` and `cc -O -o dry29 dry29.c`. Use the Minerva or Mentec instructions in [the ksh README](../ksh/README.md) to build both the shell and its manual. In `links/` run `make native` and `sh tests/native-smoke.sh`. In `nfsd/` run `make` with its default compiler flags. In `novi/` run `make` and `make test`.
@@ -154,7 +156,7 @@ On the release host, copy the native build products back into their project subd
 
 ```sh
 python3 tools/publish-ports.py --build /path/to/native/bsd --repo /path/to/staging \
-    --key /private/path/repository.pem dry ksh links nfsd novi sudo matrix matrix2 wget vmsieve top sieve segsieve rzsz pdpfetch
+    --key /private/path/repository.pem dry ksh links nfsd novi sudo matrix matrix2 wget vmsieve top sieve segsieve rzsz pdpfetch smbd tmux
 python3 tools/deploy-caddy.py /path/to/staging
 ```
 

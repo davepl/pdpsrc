@@ -581,6 +581,7 @@ main(argc,argv)
 int argc;
 char **argv;
 {
+    int exit_status=0;
     int i,listenfd,fd,pid,one,child_state,child_meta,child_session,identity_options;
     struct stat st;
     struct sockaddr_in address;
@@ -694,7 +695,10 @@ char **argv;
         reap_children();
         FD_ZERO(&readers); FD_SET(listenfd,&readers); timeout.tv_sec=1; timeout.tv_usec=0;
         i=select(listenfd+1,&readers,(fd_set *)0,(fd_set *)0,&timeout);
-        if(i<0) { if(errno==EINTR) continue; break; }
+        if(i<0) {
+            if(errno==EINTR) continue;
+            perror("smbd: listener select"); exit_status=1; break;
+        }
         if(!i) continue;
         fd=accept(listenfd,(struct sockaddr *)0,0);
         if(fd<0) continue;
@@ -764,5 +768,5 @@ char **argv;
         unlink(state_path);
     memset(cfg.nthash,0,16);
     accounts_clear();
-    return 0;
+    return exit_status;
 }

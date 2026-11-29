@@ -13,8 +13,8 @@ detach, `list-windows` and reattach with every shell PID unchanged, and the
 detached server kept running; in the same run a window's scrollback was paged
 through in copy mode and a line of it copied and pasted. Two sessions with two
 clients attached at once (three populated windows) passed the same checks,
-including each client reattaching to the other's session. One server holds six
-populated windows and loses everything when a seventh is opened. See
+including each client reattaching to the other's session. The packaged native profile limits each server to six windows. Earlier builds
+exhausted the server data space when a seventh populated window was opened. See
 [Native results](#native-results-and-measured-memory) for the numbers and the
 limits that remain. The full profile has linked natively but has not been run;
 its memory needs are larger and it is not expected to fit as it stands.

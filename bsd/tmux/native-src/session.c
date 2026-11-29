@@ -243,6 +243,7 @@ session_new(struct session *s,
     const char *name, const char *cmd, const char *cwd, int idx, char **cause)
 {
 	struct window	*w;
+	struct winlink	*wl;
 	struct environ	 env;
 	const char	*shell;
 	u_int		 hlimit;
@@ -268,7 +269,10 @@ session_new(struct session *s,
 	if (options_get_number(&s->options, (&xstr[674])))
 		options_set_number(&w->options, (&xstr[678]), 1);
 
-	return (session_attach(s, w, idx, cause));
+	wl = session_attach(s, w, idx, cause);
+	if (wl == NULL)
+		window_destroy(w);
+	return (wl);
 }
 
 /* Attach a window to a session. */

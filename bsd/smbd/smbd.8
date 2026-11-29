@@ -1,0 +1,52 @@
+.TH SMBD 8
+.SH NAME
+smbd \- serve a 2.11BSD directory over SMB 2.0.2
+.SH SYNOPSIS
+.B smbd
+.BI \-r " directory"
+.RB [ \-w ]
+.RB [ \-s " share" ]
+.RB [ \-a " IPv4-address" ]
+.RB [ \-p " port" ]
+.RB [ \-U " unix-user" ]
+.RB [ \-u " smb-user" ]
+.RB [ \-H " hash-file" " | " \-F " account-table" " | " \-P " password-file" " | " \-g ]
+.RB [ \-R " random-pool" ]
+.RB [ \-T " temporary-directory" ]
+.RB [ \-M " metadata-file" ]
+.RB [ \-c " connections" ]
+.RB [ \-C " credits" ]
+.RB [ \-S " required|optional" ]
+.RB [ \-A " appledouble|none" ]
+.RB [ \-v ]
+.SH DESCRIPTION
+Run the daemon in the foreground as root. It serves one share, read-only
+by default, and listens on TCP port 445. The default authenticated mode
+requires NTLMv2 and signing. Choose an existing unprivileged Unix account
+for file access. Its permissions also apply inside the exported directory.
+Installing the package does not start the server.
+.SH SETUP
+Create a root-owned mode-0700 directory /etc/smbd outside the share.
+Run /usr/local/sbin/smbpwd /etc/smbd/password.hash.
+On a modern system generate a fresh pool from /dev/urandom, transfer it
+in binary mode to /etc/smbd/random and set its owner to root and mode
+to 0600. Each admitted connection consumes eight bytes; replace an exhausted
+pool with fresh random data. Never reuse a previously consumed pool.
+.PP
+For example, after creating a readable /usr/export and a writable spool
+directory /usr/tmp, start:
+.nf
+/usr/local/sbin/smbd -r /usr/export -s pdp -u pdp \e
+    -H /etc/smbd/password.hash -R /etc/smbd/random \e
+    -U nobody -T /usr/tmp
+.fi
+.PP
+Connect the client to smb://server/pdp. Add -a to bind a particular local
+IPv4 address. Add -w for writable access and -M with an absolute path
+outside the export for persistent timestamp metadata. Ctrl-C stops the
+server and its workers. See the installed guide for multi-account setup,
+Mac metadata options and client compatibility.
+.SH FILES
+/usr/local/share/smbd/README.md
+.SH SEE ALSO
+smbpwd(8)

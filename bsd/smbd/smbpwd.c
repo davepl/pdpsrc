@@ -59,6 +59,9 @@ u8 *out;
  struct termios quiet;
 #endif
  prompt_fd=open("/dev/tty",O_RDWR);
+ /* A login wrapper can supply a terminal without making it controlling. */
+ if(prompt_fd<0 && isatty(0) && (fcntl(0,F_GETFL,0)&O_ACCMODE)==O_RDWR)
+  prompt_fd=dup(0);
  if(prompt_fd<0) { fprintf(stderr,"smbpwd: a terminal is required\n"); return 0; }
 #ifdef PDP11
  if(ioctl(prompt_fd,TIOCGETP,&saved_tty)<0) goto terminal_failed;

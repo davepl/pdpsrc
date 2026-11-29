@@ -1,3 +1,4 @@
+#include <stdint.h>
 /* Actual native xsnprintf/xvsnprintf with old formatter behavior emulated. */
 #include <assert.h>
 #include <errno.h>
@@ -182,4 +183,11 @@ main(void)
 	check_failure_paths();
 	puts("native xsnprintf zero-size measurement, va_args, truncation, canaries and bounds passed");
 	return 0;
+}
+
+/* Provide the PDP ABI used only by allocation-failure diagnostics. */
+char *test_pdp_sbrk(intptr_t increment)
+{
+    (void)increment;
+    return (char *)-1;
 }

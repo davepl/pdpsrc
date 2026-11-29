@@ -95,7 +95,7 @@
     "joined to TMUX_MSG_NAME": 1,
     "follows TMUX_MSG_NAME": 1
   },
-  "counted_literal_bytes": 9214,
+  "counted_literal_bytes": 9231,
   "bytes_replaced_by_references": 5235,
   "pool_bytes": 2486,
   "saving_bytes": 2749,

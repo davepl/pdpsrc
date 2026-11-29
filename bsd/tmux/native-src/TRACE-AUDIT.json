@@ -912,7 +912,7 @@
       "preserved_declarations": []
     },
     "log.c": {
-      "source_sha256": "7e50b24efe0aaaf8041354c614e33bea062c420835ef07304fb3811fcd59c103",
+      "source_sha256": "39da84a65907feb31df301f9d975d37ef5c3a0b7b9bab558879aec8b03af91da",
       "removed_calls": [],
       "preserved_declarations": [
         {
@@ -1109,7 +1109,7 @@
       "preserved_declarations": []
     },
     "session.c": {
-      "source_sha256": "e0709ae3f6d7785d8af015b2564223b0d532e1835eafcdd5e052b66f008e39f7",
+      "source_sha256": "ab72c04301890be6f9233892055d44ace126770a4cf1770cfc7cc54bdeceb3cb",
       "removed_calls": [
         {
           "line": 176,
@@ -1239,7 +1239,7 @@
       "preserved_declarations": []
     },
     "window.c": {
-      "source_sha256": "aca64781ac8acabfc389acffc4eded8539adde82dd0e3c2bc30c74b818659a1c",
+      "source_sha256": "48b126bb42880e14ccfda4a9fe21ca35e80fc7bfcaa4fbb9fd074a0a55343ed0",
       "removed_calls": [],
       "preserved_declarations": []
     },

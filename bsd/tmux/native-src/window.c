@@ -254,6 +254,18 @@ window_create(const char *name, const char *cmd, const char *shell,
 	struct window		*w;
 	struct window_pane	*wp;
 
+#if defined(TMUX_NATIVE_211BSD) && defined(TMUX_MILESTONE)
+	u_int i, used = 0;
+
+	/* A seventh populated window can exhaust the server's 64K data space. */
+	for (i = 0; i < ARRAY_LENGTH(&windows); i++)
+		if (ARRAY_ITEM(&windows, i) != NULL)
+			used++;
+	if (used >= 6) {
+		*cause = xstrdup("six-window limit");
+		return (NULL);
+	}
+#endif
 	w = window_create1(sx, sy);
 	wp = window_add_pane(w, hlimit);
 	layout_init(w);

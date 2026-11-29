@@ -5202,7 +5202,8 @@ struct window	*window_create(const char *, const char *, const char *,
     		     u_int, u_int, u_int, char **);
 #endif
 
-#if defined(PDP11_UNIT_window)
+#if defined(PDP11_UNIT_session) || \
+    defined(PDP11_UNIT_window)
 void		 window_destroy(struct window *);
 #endif
 

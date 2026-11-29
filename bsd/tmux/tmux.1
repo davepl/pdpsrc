@@ -1,0 +1,33 @@
+.TH TMUX 1
+.SH NAME
+tmux \- keep terminal sessions running across logins
+.SH SYNOPSIS
+.B tmux
+.RB [ \-L " socket-name" ]
+.RB [ \-S " socket-path" ]
+.RI [ command " [arguments ...]" ]
+.SH DESCRIPTION
+The native 2.11BSD build of tmux 1.1 multiplexes shell windows in named
+sessions. Run tmux to start a session. Commands are entered by pressing
+Control-B, releasing it, and pressing a second key.
+.PP
+Use c to create a window, n and p to switch windows, d to detach, and
+? to list the bindings. Detached programs keep running. Use
+.B tmux attach
+to reconnect. The last shell exiting closes its window.
+.SH EXAMPLES
+.nf
+tmux new-session -s work
+tmux list-sessions
+tmux attach-session -t work
+tmux list-windows -t work
+.fi
+.SH PDP-11 NOTES
+Use tmux list-commands to see the commands compiled into the compact
+profile. This build supports at most six windows across all sessions in
+a server. Terminal size, screen contents and the number of attached
+clients also affect the memory available. Use a separate server with -L
+when an independent set of sessions is needed.
+.SH FILES
+/usr/local/lib/tmux.msg contains diagnostics matched to this executable.
+The installed port guide is /usr/local/share/tmux/README.md.

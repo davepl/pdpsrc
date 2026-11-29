@@ -52,6 +52,9 @@ int test_unused_vasprintf(char **, const char *, va_list);
 #include <stdlib.h>
 #include <string.h>
 #include <libgen.h>
+#include <unistd.h>
+/* Formatter tests never inspect the PDP allocator or its program break. */
+#define sbrk test_pdp_sbrk
 #undef vsnprintf
 #define vsnprintf test_vsnprintf
 int test_vsnprintf(char *, size_t, const char *, va_list);

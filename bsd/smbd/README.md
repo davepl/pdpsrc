@@ -50,7 +50,7 @@ make
 
 Keep `../pdp11_unistd.h` alongside the source. The same sources build on modern
 Unix and the measured 2.11BSD patch-499 compiler. The native link uses separate
-instruction/data spaces with two code overlays. Native compiler details, link layout, measurements,
+instruction/data spaces with three code overlays. Native compiler details, link layout, measurements,
 and client acceptance evidence are in [TARGET.md](TARGET.md).
 
 Create a protected directory outside the export and run `smbpwd` as the owner
