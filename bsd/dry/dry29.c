@@ -289,19 +289,6 @@ One_Fifty *Int_Par_Ref;
     } while (Enum_Loc != Ident_1);
 }
 
-static long
-run_count(s)
-    char *s;
-{
-    long n = 0;
-    while (*s >= '0' && *s <= '9') {
-        if (n > (2147483646L - (*s - '0')) / 10)
-            return 0;
-        n = n * 10 + (*s++ - '0');
-    }
-    return *s == 0 ? n : 0;
-}
-
 int
 main(argc, argv)
 int argc;
@@ -330,13 +317,12 @@ char *argv[];
         exit(1);
     }
     if (argc == 2) {
-        Number_Of_Runs = run_count(argv[1]);
+        Number_Of_Runs = atol(argv[1]);
     } else {
         Number_Of_Runs = NUMBER_OF_RUNS;
     }
     if (Number_Of_Runs <= 0) {
-        fprintf(stderr, "iteration count must be 1..2147483646\n");
-        return 1;
+        Number_Of_Runs = NUMBER_OF_RUNS;
     }
 
     /* Memory allocation with error checking */
@@ -421,11 +407,7 @@ char *argv[];
             /* Use simple assignment - multiply by 10 by adding 10 copies */
             {
                 long old_runs;
-                if (Number_Of_Runs > 214748364L) {
-                fprintf(stderr, "iteration count cannot increase further\n");
-                return 1;
-            }
-            old_runs = Number_Of_Runs;
+                old_runs = Number_Of_Runs;
                 Number_Of_Runs = old_runs + old_runs;  /* *2 */
                 Number_Of_Runs = Number_Of_Runs + Number_Of_Runs + Number_Of_Runs + Number_Of_Runs;  /* *2 -> *8 */
                 Number_Of_Runs = Number_Of_Runs + old_runs + old_runs;  /* +2 more = *10 */

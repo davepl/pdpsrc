@@ -54,6 +54,8 @@ def repository(directory):
             names.add(source_name)
     if names == SPECIAL:
         raise ValueError("INDEX contains no packages")
+    if (directory / "dpak").exists():
+        names.add("dpak")
     bootstrap_script = directory / "bootstrap-dpak.sh"
     if bootstrap_script.exists():
         names.add(bootstrap_script.name)
@@ -69,6 +71,10 @@ def verify_signature(directory, modulus):
     if not re.fullmatch(r"[0-9a-fA-F]{512}", modulus):
         raise ValueError("invalid trusted public modulus")
     with tarfile.open(directory / "bootstrap.tar") as bootstrap:
+        if (directory / "dpak").exists():
+            binary = bootstrap.getmember("dpak")
+            if not binary.isfile() or hashlib.sha256(bootstrap.extractfile(binary).read()).hexdigest() != digest(directory / "dpak"):
+                raise ValueError("standalone dpak differs from bootstrap executable")
         entry = bootstrap.getmember("repo.pub")
         if not entry.isfile() or entry.size > 514 or bootstrap.extractfile(entry).read().strip().lower() != modulus.lower().encode():
             raise ValueError("bootstrap contains a different public key")

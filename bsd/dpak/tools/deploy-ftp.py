@@ -21,7 +21,7 @@ import tempfile
 DNS_NAME = "ftp.pdp1173.com"
 LAN = "192.168.1.45"
 PORT = 21
-FILES = ("bootstrap-dpak.sh", "bootstrap.tar")
+FILES = ("bootstrap-dpak.sh", "bootstrap.tar", "dpak")
 BASE = Path("/srv/dpak-lan-ftp")
 CURRENT = BASE / "current"
 UNITS = Path("/etc/systemd/system")
@@ -115,7 +115,7 @@ def payload(stream, checksums):
 
 
 def assemble(base, expected, files):
-    """Stage a chroot containing exactly this release's two checked files."""
+    """Stage a chroot containing exactly this release's checked files."""
     stage = Path(tempfile.mkdtemp(dir=base, prefix="release-"))
     try:
         for name, checksum, data in zip(FILES, expected, files):
@@ -384,7 +384,7 @@ def main():
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) == 4 and sys.argv[1] in ("--check", "--receive"):
+        if len(sys.argv) == 2 + len(FILES) and sys.argv[1] in ("--check", "--receive"):
             configure(sys.argv[2:], sys.argv[1] == "--check")
         else:
             main()

@@ -170,19 +170,6 @@ float Microseconds, Dhrystones_Per_Second;
 #define NUMBER_OF_RUNS 5000  /* More reasonable for PDP-11/83 */
 #define Too_Small_Time (2*HZ)
 
-static long
-run_count(s)
-    char *s;
-{
-    long n = 0;
-    while (*s >= '0' && *s <= '9') {
-        if (n > (2147483646L - (*s - '0')) / 10)
-            return 0;
-        n = n * 10 + (*s++ - '0');
-    }
-    return *s == 0 ? n : 0;
-}
-
 int main(int argc, char *argv[])
 {
     One_Fifty Int_1_Loc;
@@ -202,13 +189,12 @@ int main(int argc, char *argv[])
         exit(1);
     }
     if (argc == 2) {
-        Number_Of_Runs = run_count(argv[1]);
+        Number_Of_Runs = atol(argv[1]);
     } else {
         Number_Of_Runs = NUMBER_OF_RUNS;
     }
     if (Number_Of_Runs <= 0) {
-        fprintf(stderr, "iteration count must be 1..2147483646\n");
-        return 1;
+        Number_Of_Runs = NUMBER_OF_RUNS;
     }
 
     /* Initializations */
@@ -275,10 +261,6 @@ int main(int argc, char *argv[])
 
         if (User_Time < Too_Small_Time) {
             printf("Measured time too small to obtain meaningful results\n");
-            if (Number_Of_Runs > 214748364L) {
-                fprintf(stderr, "iteration count cannot increase further\n");
-                return 1;
-            }
             Number_Of_Runs *= 10;
             printf("\n");
         } else {

@@ -4,6 +4,43 @@ Install prebuilt software on a PDP-11 running 2.11BSD with `dpak install sine`. 
 
 ## Bootstrap a PDP
 
+### Single-file install (recommended for a networked PDP)
+
+Download the **PDP-11 executable named dpak**. The public mirror URL is `https://pdp1173.com/dpak/dpak` and a [binary copy is checked into GitHub](repository/dpak). This is a native split-I/D 2.11BSD executable. It includes the default mirror address and its RSA public key. No compiler or separate key download is required. A configured `/usr/local/etc/dpak.pub` takes precedence for sites that use a different key.
+
+On the trusted LAN, log in as root, make the destination directory if needed and fetch the binary into a temporary name so an interrupted transfer leaves any installed client intact:
+
+```sh
+mkdir -p /usr/local/bin
+cd /usr/local/bin
+ftp -n ftp.pdp1173.com
+```
+
+At the FTP prompt:
+
+```text
+user anonymous guest
+binary
+get dpak dpak.new
+quit
+```
+
+After FTP reports a successful transfer, run:
+
+```sh
+chmod 755 dpak.new
+./dpak.new list && mv dpak.new dpak
+/usr/local/bin/dpak install sine
+```
+
+The executable also runs from another directory as `./dpak`. If an older copy is already installed in `/usr/bin`, invoke the new one by its full path or replace the existing copy there. Package files still install under `/usr/local`. The normal shell PATH setup is below.
+
+The standalone binary in this release is 39,912 bytes. Its SHA-256 is `a279a5a3714840b2b82816a14de0de6f9157b98c6ecc2e1c0d83e6ef5e625ee8`. On a Mac, use `shasum -a 256 dpak` before transferring it.
+
+The initial executable is the trust anchor. Use a trusted LAN for plain FTP, or download the GitHub binary over HTTPS on a modern machine and transfer it to the PDP in binary mode. Once running, dpak authenticates the catalog and checks each downloaded package. An altered bootstrap executable could skip those checks.
+
+### Script and offline alternatives
+
 Choose either the trusted LAN mirror or the public HTTPS download. The bootstrap installs `/usr/bin/dpak` and the repository's public key at `/usr/local/etc/dpak.pub`. The shell installer uses the stock 2.11BSD C compiler and temporary space under `/usr`.
 
 ### From the trusted LAN FTP mirror

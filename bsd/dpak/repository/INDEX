@@ -1,4 +1,4 @@
-dry	2.2	dry-2.2.tar	37376	c0c50175f998c347d8a26357e8fd10a7c1075751c1f208548a6a4963d48526f1	-	Dhrystone 2.2 benchmark and integer-only dry29 variant
+dry	2.2.1	dry-2.2.1.tar	37376	5d86021bbb83324d71ae0481a84b5a58ce66cd02390c0c2e9cb33f8e92de6990	-	Dhrystone 2.2 benchmark and integer-only dry29 variant
 ksh	5.2.14	ksh-5.2.14.tar	498688	e0fd8a9c2cd9273e80ef1ab684fa8cd71f0e63c31ad632084d0439e72df92dfe	-	PD Korn shell with job control and command-line editing
 links	1.0.12	links-1.0.12.tar	308736	e03fc4f61972cc4e059cfb358a96b723f816ed104711da5d6271e0023aa03ca9	-	Links 1.00pre12 HTTP and local HTML browser for split-I/D PDP-11s
 nfsd	1.0	nfsd-1.0.tar	73728	e9b7f19e35bc07783a57dbb9823ee337919230ed38d7a88f3d57596b11ba5ba5	-	NFSv3 server with MOUNT and portmapper

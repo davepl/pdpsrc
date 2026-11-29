@@ -12,7 +12,7 @@ import tempfile
 tools = Path(__file__).resolve().parent
 bsd = tools.parents[1]
 ports = {
-    "dry": ("2.2", "Dhrystone 2.2 benchmark and integer-only dry29 variant"),
+    "dry": ("2.2.1", "Dhrystone 2.2 benchmark and integer-only dry29 variant"),
     "ksh": ("5.2.14", "PD Korn shell with job control and command-line editing"),
     "links": ("1.0.12", "Links 1.00pre12 HTTP and local HTML browser for split-I/D PDP-11s"),
     "nfsd": ("1.0", "NFSv3 server with MOUNT and portmapper"),
