@@ -97,6 +97,10 @@ binary names; `graphics/graphics` installs as `graphics`.
 `sudo` is installed root-owned with mode 4755, and `top` retains its
 root:kmem ownership and mode 2755. Other binaries use mode 755. These
 privileged ownership settings also require root when staging those programs.
+The `sudo` directory also installs `visudo`, its manual pages, and a sample
+`/etc/sudoers` when the system has none; an existing policy file is left
+alone. It installs on 2.11BSD only, so it cannot replace a modern host's
+sudo. See [sudo/README.md](sudo/README.md).
 For the existing SMB service's directory, use
 `cd smbd && make install BINDIR=/usr/local/sbin`.
 

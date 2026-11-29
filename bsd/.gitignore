@@ -66,5 +66,8 @@ core
 /socket/arch/211BSD/memdiag
 /socket/arch/211BSD/udptest
 /sudo/sudo
+/sudo/visudo
+/sudo/tests/policy
+/sudo/*.0
 /top/top
 /wget/wget
