@@ -1,0 +1,338 @@
+.\" sudoers.5 - written with the -man macros that 2.11BSD's nroff has.
+.TH SUDOERS 5 "November 28, 2026"
+.UC 2
+.SH NAME
+sudoers \- policy file for sudo
+.SH SYNOPSIS
+.B /etc/sudoers
+.SH DESCRIPTION
+.I /etc/sudoers
+says which users may run which commands, as which other users, through
+.IR sudo (8).
+The language is a subset of the one used by the widely distributed
+.I sudo
+program; a file written within this subset means the same to both.
+.PP
+.I Sudo
+accepts the file only if it is a regular file owned by root, not writable
+by group or others and not readable by others (mode 0440 is the
+convention), and only if all of it parses.
+One line it cannot understand, or one setting it does not support, and
+.I sudo
+refuses every request until the file is corrected.
+Nothing is skipped quietly.
+Edit the file with
+.IR visudo (8),
+which checks it first.
+.SH "LINES"
+A
+.B #
+begins a comment that runs to the end of the line, unless it is
+immediately followed by a digit (a user or group ID) or is the start of an
+include line.
+A backslash at the end of a line continues it on the next.
+Blank lines are ignored.
+A line is one of: a
+.B Defaults
+line, an alias definition, an include line, or a user specification.
+.SH "USER SPECIFICATIONS"
+.nf
+	\fIusers  hosts\fP = [(\fIrunas\fP)] [\fITAG\fP:] \fIcommand\fP, ... [: \fIhosts\fP = ...]
+.fi
+.PP
+Each of
+.IR users ,
+.I hosts
+and
+.I runas
+is a list separated by commas.
+The entry allows any listed user, on any listed host, to run the commands
+as any user in the
+.I runas
+list.
+Without a
+.I runas
+list the target is root.
+A
+.I runas
+list and a tag apply to the commands after them on the line, until
+another replaces them.
+.PP
+A
+.B user
+is a login name;
+.BI # uid ,
+a numeric user ID;
+.BI % group ,
+any member of the named group (by the group file or by primary group);
+.BI %# gid ,
+the same by group ID; a
+.B User_Alias
+(or
+.BR Runas_Alias );
+or
+.BR ALL .
+.PP
+A
+.B host
+is a host name, compared without regard to case against both the full
+name and its first component; a name with the wildcards described below; a
+.BR Host_Alias ;
+or
+.BR ALL .
+.PP
+A
+.B command
+is one of:
+.TP
+.I /full/path
+that program, with any arguments.
+.TP
+.I "/full/path arguments"
+that program with exactly those arguments.
+Wildcards are allowed.
+.TP
+.I "/full/path \(dq\(dq"
+that program with no arguments at all.
+.TP
+.I /directory/
+any program directly inside the directory, not in directories below it.
+.TP
+.B Cmnd_Alias
+or
+.B ALL
+.PP
+In the path,
+.BR * ,
+.B ?
+and
+.BI [ ... ]
+match as in the shell and never match a
+.BR / ,
+so
+.I /usr/bin/*
+covers that directory only.
+In the arguments the same wildcards match any characters, spaces and
+slashes included.
+A backslash makes the next character ordinary.
+In arguments the characters
+.B , : = #
+must be written with a backslash before them.
+.PP
+A
+.B !
+before any item excludes what it would match.
+.PP
+The tags are
+.B NOPASSWD:
+(no password is asked for) and
+.BR PASSWD: ,
+which restores the default.
+.SH "HOW A REQUEST IS DECIDED"
+The entries are read in order, and the
+.I last
+one that matches the user, the host, the target user and the command
+decides, allowing the command or (if it is negated) denying it.
+If none matches the request is refused.
+Within a list the last matching item likewise decides.
+Put general rules first and exceptions after them.
+.PP
+A command the user names without a slash is looked up on
+.IR secure_path ;
+relative directories on a search path, ``.'' included, are never searched.
+When a rule names a program by its plain path and the user reaches the
+same file under another path with the same last component,
+.I sudo
+runs the path written in the policy.
+.SH ALIASES
+.nf
+	\fBUser_Alias\fP	\fINAME\fP = \fIuser\fP, ...
+	\fBRunas_Alias\fP	\fINAME\fP = \fIuser\fP, ...
+	\fBHost_Alias\fP	\fINAME\fP = \fIhost\fP, ...
+	\fBCmnd_Alias\fP	\fINAME\fP = \fIcommand\fP, ...
+.fi
+.PP
+An alias name is a capital letter followed by capitals, digits and
+underscores.
+Several may be defined on one line, separated by colons.
+An alias may refer to other aliases of its kind and may be defined after
+it is used.
+Because every word in capitals is taken for an alias, one that is not
+defined is an error; write user and host names in lower case.
+.SH DEFAULTS
+.nf
+	\fBDefaults\fP	\fIsetting\fP, ...
+.fi
+.PP
+A flag is turned on by its name and off by
+.BI ! name.
+Other settings are written
+.IB name = value ;
+quote a value that contains spaces.
+Settings apply to every request, wherever they appear in the file.
+.TP 22
+.B authenticate
+Flag, on.
+Off: no password is ever asked for.
+.TP
+.BI timestamp_timeout= n
+Minutes a password stays good.
+Default 5.
+0 asks every time; \-1 never expires until the next boot.
+.TP
+.B tty_tickets
+Flag, on: a timestamp is good only on the terminal where the password was
+given.
+Off: one timestamp per user.
+.TP
+.BI passwd_tries= n
+Tries allowed, 1 to 10.
+Default 3.
+.TP
+.BI passwd_timeout= n
+Minutes to wait at the prompt; 0 waits for ever.
+Default 5.
+.TP
+.BI passprompt= string
+The prompt.
+Default ``[sudo] password for %p: ''.
+See
+.B \-p
+in
+.IR sudo (8).
+.TP
+.BI badpass_message= string
+Shown after a wrong password.
+.TP
+.B rootpw
+Flag, off.
+On: ask for root's password instead of the invoking user's.
+.TP
+.B targetpw
+Flag, off.
+On: ask for the target user's password.
+.TP
+.B requiretty
+Flag, off.
+On: refuse to run without a controlling terminal.
+.TP
+.B lecture
+.BR never ,
+.B once
+(the default) or
+.BR always ;
+or as a flag.
+.TP
+.BI runas_default= user
+Target when
+.B \-u
+is not given and an entry has no
+.I runas
+list.
+Default root.
+.TP
+.BI secure_path= path
+Search path for commands and the PATH given to them.
+Every directory must be absolute.
+Default
+.nf
+/bin:/sbin:/usr/bin:/usr/sbin:/usr/ucb:/usr/new:/usr/local/bin
+.fi
+.B !secure_path
+uses the caller's PATH instead.
+.TP
+.B env_keep
+Names of variables copied from the caller's environment, separated by
+spaces; a name may contain wildcards.
+.B =
+replaces the list,
+.B +=
+adds to it,
+.B \-=
+removes from it.
+Default ``COLUMNS DISPLAY LINES TZ''.
+.TP
+.BI umask= nnn
+Octal mask combined with the caller's.
+Default 022.
+.B !umask
+leaves the caller's alone.
+.TP
+.B syslog
+Flag, on; or
+.BI syslog= facility
+with
+.BR auth ,
+.BR daemon ,
+.B user
+or
+.BR local0 " to " local7 .
+.TP
+.BI logfile= path
+Also append each record to this file.
+.B env_reset
+is accepted, since it is always in force; it cannot be turned off.
+.SH INCLUDES
+.nf
+	\fB#include\fP \fI/full/path\fP		\fB@include\fP \fI/full/path\fP
+	\fB#includedir\fP \fI/full/path\fP	\fB@includedir\fP \fI/full/path\fP
+.fi
+.PP
+The first reads another file at that point.
+The second reads every file in a directory in order of name, skipping
+names that contain a dot or end in a tilde; a directory that does not
+exist is ignored.
+Included files and directories must meet the same ownership rules, and
+an error in one rejects the whole policy.
+.SH EXAMPLES
+.nf
+Defaults	timestamp_timeout=10, logfile=/usr/adm/sudo.log
+Defaults	env_keep += "EDITOR PAGER"
+
+User_Alias	OPERATORS = dave, nikki
+Cmnd_Alias	HALT = /sbin/shutdown, /sbin/reboot, /sbin/halt
+Cmnd_Alias	SHELLS = /bin/sh, /bin/csh, /bin/tcsh
+
+root		ALL = (ALL) ALL
+%wheel		ALL = (ALL) ALL
+OPERATORS	ALL = HALT, /sbin/dump, (daemon) /usr/sbin/lpc
+dave		ALL = NOPASSWD: /usr/ucb/tail /usr/adm/messages
+guest		minerva = /usr/sbin/lpc status, /bin/kill \-HUP [0\-9]*
+.fi
+.SH CAUTIONS
+Excluding commands from
+.B ALL
+does not work as a barrier:
+.nf
+	bill	ALL = ALL, !SHELLS
+.fi
+stops Bill running a shell by its usual name, but he can copy the shell,
+or start one from an editor.
+List what is allowed instead.
+.PP
+Wildcards in arguments match more than they seem to:
+.I "/bin/cat /usr/adm/*"
+also allows
+.IR "/bin/cat /usr/adm/x /etc/master.passwd" .
+.PP
+A program that the user can replace, or that lies in a directory the user
+can write, gives that user the target account outright.
+.SH "NOT SUPPORTED"
+Each of these is reported as an error:
+.B Defaults
+limited to a user, host, command or run-as user; any setting not listed
+above; the tags
+.BR NOEXEC ,
+.B SETENV
+and the others not listed; run-as groups
+.RI ( user : group );
+netgroups;
+.BR sudoedit ;
+digests; and turning
+.B env_reset
+off.
+Host entries are names only: addresses and networks never match.
+.SH FILES
+/etc/sudoers
+.SH "SEE ALSO"
+sudo(8), visudo(8)

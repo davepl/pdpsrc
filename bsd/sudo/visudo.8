@@ -1,0 +1,87 @@
+.\" visudo.8 - written with the -man macros that 2.11BSD's nroff has.
+.TH VISUDO 8 "November 28, 2026"
+.UC 2
+.SH NAME
+visudo \- edit the sudoers file safely
+.SH SYNOPSIS
+.B visudo
+[
+.B \-chqV
+] [
+.B \-f
+.I sudoers
+]
+.SH DESCRIPTION
+.I Visudo
+edits
+.IR /etc/sudoers ,
+the policy file of
+.IR sudo (8),
+in a way that cannot leave it broken.
+It locks the file so that two people cannot edit it at once, runs an
+editor on a copy, and checks the copy with the same parser
+.I sudo
+uses.
+Only a copy that parses is moved into place, owned by root with mode
+0440.
+.PP
+The editor is the one named by VISUAL, or else EDITOR, or else
+.IR vi (1).
+.PP
+If the edited copy has an error,
+.I visudo
+prints the file, line and reason and asks ``What now?''.
+The answers are:
+.TP
+.B e
+edit again; the editor starts at the line with the error.
+.TP
+.B x
+exit and leave the policy file as it was.
+.TP
+.B Q
+save the file anyway.
+.I Sudo
+will then refuse every request until it is corrected.
+.PP
+.I Visudo
+is not set-user-ID and does not use
+.IR sudo .
+Run it as root.
+When the policy file is damaged and
+.I sudo
+refuses to run, become root with
+.IR su (1)
+or at the console and run
+.IR visudo .
+.SH OPTIONS
+.TP
+.B \-c
+Check only.
+Parse the file, verify its owner and mode, print ``parsed OK'' or the
+error, and exit 0 or 1.
+.TP
+.BI \-f " sudoers"
+Work on another file instead of
+.IR /etc/sudoers .
+The owner and mode checks are skipped, so a draft can be checked or
+edited by an ordinary user.
+The temporary copy is
+.IR sudoers .tmp.
+.TP
+.B \-q
+Quiet: print errors only.
+.TP
+.B \-V
+Print the version.
+.TP
+.B \-h
+Print a usage line.
+.SH FILES
+.ta \w'/etc/sudoers.tmp  'u
+.nf
+/etc/sudoers	the policy file
+/etc/sudoers.tmp	the copy being edited
+.fi
+.SH "SEE ALSO"
+sudo(8), sudoers(5), vi(1)
