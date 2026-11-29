@@ -19,7 +19,7 @@ Compare the script with a trusted copy obtained over HTTPS, or check its SHA-256
 
 The shell script checks the local archive against its embedded digest and installs dpak. In csh, type `rehash` once. Then `dpak install sine`, `dpak list`, and `dpak remove sine` work through the regular package repository.
 
-For a standalone install, fetch `dpak` in binary mode and follow the [single-file instructions](../README.md). Run `dpak update` once to install its manual.
+For a standalone install, fetch `dpak` in binary mode and follow the [single-file instructions](../README.md). Alternatively, fetch `bootstrap-source.sh` and run `/bin/sh bootstrap-source.sh` as root to build the entire client on the PDP.
 
 ## Deploy the mirror
 
@@ -37,13 +37,14 @@ The VPS downloads the release files over HTTPS from a pinned GitHub commit. If G
 
 | Release file | SHA-256 |
 |---|---|
-| `bootstrap-dpak.sh` | `0e58b48fc33eddf2b59f42ba268901c04f0294f78e8b6d29b9dd933c700e9afd` |
-| `bootstrap.tar` | `e6cda16ea1e25ad853b085dee5eb8eda9eb66690b561e84b656ed39c1cb29f32` |
-| `dpak` | `802bb6dfc7fc2714f7daab7f7d4cf60f78db6f34f6bfe5e59bd96c2548ead1b0` |
+| `bootstrap-dpak.sh` | `29fca73f79348a0c8b6c5eaca50716c8324bc1ddb3fab60be325df13b39eae55` |
+| `bootstrap.tar` | `99de6f1904d18131448ff5646f66a47213f58455633b9fbc85cc8bf881a32770` |
+| `dpak` | `e3c237cff9fd2a4dfcd92121a9b31e13cdb200df8c93830df99f21d5fb6bd7b2` |
+| `bootstrap-source.sh` | `ce20af6fd2564a1f6144d4f1fd343d29fc27085975db0af02447a0e10be36570` |
 
 The installer creates a dedicated nologin account and a read-only chroot containing exactly those files. The verifier also checks that the anonymous user cannot create a directory. It uses an existing vsftpd binary when available. Otherwise it downloads the distribution package, installs its runtime dependencies, and extracts just the binary to `/usr/local/libexec/dpak/vsftpd`. The socket is managed by `dpak-ftp.socket`. Account logins and uploads are disabled. Both active and passive data connections require the data peer to match the control peer.
 
-A local check retrieves all files in active and passive modes before the installer enables the socket for future boots. The SSH invocation then repeats the passive download from the calling machine using the public address, checks all three hashes, and validates the advertised address and port. For a public test source that can accept inbound FTP data connections, add `--test-active` to verify external active-mode downloads and their TCP 20 source port. For a console-only installation, run `python3 deploy-vps.py PUBLIC_IPV4 --verify-only` from outside the VPS. If external verification fails after local verification succeeds, the listener remains active for firewall diagnosis.
+A local check retrieves all files in active and passive modes before the installer enables the socket for future boots. The SSH invocation then repeats the passive download from the calling machine using the public address, checks all four hashes, and validates the advertised address and port. For a public test source that can accept inbound FTP data connections, add `--test-active` to verify external active-mode downloads and their TCP 20 source port. For a console-only installation, run `python3 deploy-vps.py PUBLIC_IPV4 --verify-only` from outside the VPS. If external verification fails after local verification succeeds, the listener remains active for firewall diagnosis.
 
 After the public IP check passes, create a **DNS-only A record** for the desired FTP hostname pointing to the VPS. Check DNS cutover with `python3 deploy-vps.py PUBLIC_IPV4 --verify-only --verify-host ftp.pdp1173.com`.
 

@@ -75,7 +75,7 @@ dpak install sine
 dpak list
 ```
 
-The first install fetches and verifies the signed catalog. The list should now include `sine`. The manager is in `/usr/bin`, and the screensaver is in `/usr/local/bin`. You can run it immediately by its full path:
+The first install fetches and verifies the signed catalog. The list should now include `sine`. The screensaver installs in `/usr/local/bin`. You can run it immediately by its full path:
 
 ```sh
 /usr/local/bin/sine
