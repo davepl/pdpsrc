@@ -1,0 +1,506 @@
+#!/usr/bin/env python3
+"""Update the pdpsrc source trees on the PDP-11s from this working tree.
+
+    ./pdpsync                  update bsd/ on every PDP
+    ./pdpsync -n               show what would happen; change nothing
+    ./pdpsync bsd/sudo         update only that part of the tree
+    ./pdpsync -H mentec        update only that machine
+    ./pdpsync --verify         also look for files changed or lost on the PDP
+
+The PDPs export their home directories over NFS and this Mac mounts them;
+the copy is plain file I/O through those mounts.  A machine that is not
+mounted is mounted first; one that does not answer is skipped.
+
+What is sent is the working tree as it stands, committed or not: every
+file git tracks plus new files it does not ignore.  Ignored files, which
+is where host-built objects and programs fall, are never sent.
+
+The Mac is the master copy, and nothing on a PDP is lost to it.  Each PDP
+tree holds a manifest of what was last sent.  A file there that is no
+longer what this command put there, because it was edited on the PDP or
+came from somewhere else, is first saved under ~/.pdpsync/backup and then
+replaced.  Files this command never sent (programs built on the PDP, local
+notes) are never touched.  A file deleted here is deleted there.
+
+File times are left for the PDP to set, so make on the PDP sees a changed
+source as newer than its objects whatever the two clocks say.  Changes are
+detected by content, not by time.
+"""
+
+import argparse
+import hashlib
+import os
+import socket
+import stat
+import subprocess
+import sys
+import threading
+import time
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+
+# What to send when no path is named.
+DEFAULT_PATHS = ["bsd"]
+
+# The machines.  "mount" is where this Mac mounts "server:export";
+# "subdir" is the pdpsrc directory below it.
+TARGETS = {
+    "minerva": dict(server="minerva", export="/usr/dave",
+                    mount="~/mnt/minerva", subdir="source/repos/pdpsrc"),
+    "mentec": dict(server="mentec", export="/usr/dave",
+                   mount="~/mnt/pdp", subdir="source/repos/pdpsrc"),
+}
+
+# "soft" matters: a hard mount hangs for ever when the PDP is switched off.
+MOUNT_OPTIONS = "vers=3,tcp,soft,intr,nolocks"
+NFS_PORT = 2049
+
+MANIFEST = ".pdpsync-manifest"      # in the pdpsrc directory on the PDP
+TMPNAME = ".pdpsync.tmp"            # a file being written, before its rename
+BACKUPS = "~/.pdpsync/backup"       # on this Mac
+MAXNAME = 63                        # longest file name 2.11BSD can store
+SAVE_EVERY = 200                    # rewrite the manifest this often on long runs
+
+# Programs built for this host must never reach a PDP.
+HOST_MAGIC = (b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
+              b"\xfe\xed\xfa\xce", b"\xca\xfe\xba\xbe", b"\x7fELF")
+
+STOP = threading.Event()
+PRINT = threading.Lock()
+
+
+class Skip(Exception):
+    """This machine cannot be updated now."""
+
+
+def sha(data):
+    return hashlib.sha1(data).hexdigest()
+
+
+def read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def lstat(path):
+    try:
+        return os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def scan_local(base, paths):
+    """The files to send: {path: (hash, size, mode)}, and those refused."""
+    out = subprocess.run(
+        ["git", "-C", base, "ls-files", "-z", "--full-name", "--cached",
+         "--others", "--exclude-standard", "--"] + paths,
+        stdout=subprocess.PIPE, check=True).stdout
+    files, refused = {}, []
+    for raw in sorted(set(out.split(b"\0"))):
+        if not raw:
+            continue
+        path = os.fsdecode(raw)
+        st = lstat(os.path.join(ROOT, path))
+        if st is None:
+            continue                    # deleted here but not yet in git
+        name = os.path.basename(path)
+        if name == ".DS_Store" or name.startswith("._"):
+            continue
+        if stat.S_ISLNK(st.st_mode):
+            refused.append((path, "symbolic link"))
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            continue
+        if any(len(os.fsencode(part)) > MAXNAME for part in path.split("/")):
+            refused.append((path, "name longer than %d characters" % MAXNAME))
+            continue
+        data = read(os.path.join(ROOT, path))
+        if data[:4] in HOST_MAGIC and not name.endswith(".class"):
+            refused.append((path, "program built for this host"))
+            continue
+        mode = 0o755 if st.st_mode & 0o111 else 0o644
+        files[path] = (sha(data), len(data), mode)
+    return files, refused
+
+
+def load_manifest(dest):
+    """{path: [hash, size, mtime, mode]} as recorded after the last copy."""
+    entries = {}
+    try:
+        with open(os.path.join(dest, MANIFEST), "rb") as f:
+            lines = f.read().split(b"\n")
+    except FileNotFoundError:
+        return entries
+    for line in lines:
+        parts = line.split(b"\t", 4)
+        if len(parts) != 5 or line.startswith(b"#"):
+            continue
+        try:
+            entries[os.fsdecode(parts[4])] = [
+                parts[0].decode("ascii"), int(parts[1]), int(parts[2]),
+                int(parts[3], 8)]
+        except ValueError:
+            continue
+    return entries
+
+
+def save_manifest(dest, entries):
+    lines = [b"# pdpsync: what was last sent here. hash, size, mtime, mode, path"]
+    for path in sorted(entries):
+        h, size, mtime, mode = entries[path]
+        lines.append(b"\t".join([h.encode(), b"%d" % size, b"%d" % mtime,
+                                 b"%o" % mode, os.fsencode(path)]))
+    tmp = os.path.join(dest, MANIFEST + ".tmp")
+    with open(tmp, "wb") as f:
+        f.write(b"\n".join(lines) + b"\n")
+    os.replace(tmp, os.path.join(dest, MANIFEST))
+
+
+def prepare(name, t):
+    """Return the pdpsrc directory for a machine, mounting it if need be."""
+    if "dest" in t:                     # a plain directory given with --to
+        dest = os.path.expanduser(t["dest"])
+        if not os.path.isdir(dest):
+            raise Skip("%s is not a directory" % dest)
+        return dest
+    mount = os.path.expanduser(t["mount"])
+    try:
+        socket.create_connection((t["server"], NFS_PORT), timeout=3).close()
+    except OSError as e:
+        # Checked first: touching a dead hard mount would hang.
+        raise Skip("%s does not answer on the NFS port (%s)" % (t["server"], e))
+    if not os.path.ismount(mount):
+        os.makedirs(mount, exist_ok=True)
+        cmd = ["mount", "-t", "nfs", "-o", MOUNT_OPTIONS,
+               "%s:%s" % (t["server"], t["export"]), mount]
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if r.returncode != 0:
+            raise Skip("could not mount it: %s\n    tried: %s" % (
+                r.stdout.decode(errors="replace").strip(), " ".join(cmd)))
+        say(name, "mounted", "%s:%s on %s" % (t["server"], t["export"], mount))
+    dest = os.path.join(mount, t["subdir"])
+    if not os.path.isdir(dest):
+        raise Skip("%s does not exist; create it to start a copy there" % dest)
+    return dest
+
+
+def say(name, verb, text="", note=""):
+    with PRINT:
+        print("%-8s %-8s %s%s" % (name + ":", verb, text,
+                                  "  (" + note + ")" if note else ""), flush=True)
+
+
+class Sync:
+    def __init__(self, name, dest, local, in_scope, opts):
+        self.name, self.dest, self.local = name, dest, local
+        self.in_scope, self.opts = in_scope, opts
+        self.dry = opts.dry_run
+        self.manifest = {}
+        self.dirs = {dest}
+        self.unsaved = 0
+        self.backup_dir = os.path.join(os.path.expanduser(BACKUPS), name,
+                                       time.strftime("%Y%m%d-%H%M%S"))
+        self.n = dict(copied=0, deleted=0, saved=0, unchanged=0, adopted=0,
+                      left=0, unknown=0, errors=0)
+
+    def say(self, verb, path, note=""):
+        if not self.opts.quiet or verb in ("error", "left", "saved"):
+            say(self.name, verb, path, note)
+
+    def changed(self):
+        self.unsaved += 1
+        if self.unsaved >= SAVE_EVERY:
+            self.flush()
+
+    def flush(self):
+        if self.unsaved and not self.dry:
+            save_manifest(self.dest, self.manifest)
+        self.unsaved = 0
+
+    def mkdirs(self, d):
+        if d in self.dirs:
+            return
+        self.mkdirs(os.path.dirname(d))
+        st = lstat(d)
+        if st is None:
+            os.mkdir(d, 0o755)
+        elif not stat.S_ISDIR(st.st_mode):
+            raise NotADirectoryError("%s is not a directory on the PDP" % d)
+        self.dirs.add(d)
+
+    def record(self, path, h, st, mode):
+        self.manifest[path] = [h, st.st_size, int(st.st_mtime), mode]
+        self.changed()
+
+    def ours(self, path, st):
+        """Is the PDP's file still the one this command last put there?"""
+        m = self.manifest.get(path)
+        return (m is not None and st.st_size == m[1]
+                and int(st.st_mtime) == m[2])
+
+    def save(self, path, data):
+        """Keep the PDP's version of a file before it is replaced or removed."""
+        b = os.path.join(self.backup_dir, path)
+        os.makedirs(os.path.dirname(b), exist_ok=True)
+        with open(b, "wb") as f:
+            f.write(data)
+        self.n["saved"] += 1
+        self.say("saved", path, "the PDP's version, before replacing it")
+
+    def copy(self, path, verb):
+        h, size, mode = self.local[path]
+        self.n["copied"] += 1
+        if self.dry:
+            self.say(verb, path)
+            return
+        data = read(os.path.join(ROOT, path))
+        r = os.path.join(self.dest, path)
+        d = os.path.dirname(r)
+        self.mkdirs(d)
+        tmp = os.path.join(d, TMPNAME)
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            os.chmod(tmp, mode)
+            os.replace(tmp, r)
+        except OSError:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        st = os.lstat(r)
+        if st.st_size != len(data):
+            raise OSError("copied %d bytes but the PDP has %d" % (len(data), st.st_size))
+        self.record(path, sha(data), st, mode)
+        self.say(verb, path)
+
+    def one(self, path):
+        h, size, mode = self.local[path]
+        m = self.manifest.get(path)
+        r = os.path.join(self.dest, path)
+        same = m is not None and m[0] == h      # unchanged here since last sent
+        if same and not self.opts.verify:
+            if m[3] != mode:
+                self.chmod(path, r, mode)
+            self.n["unchanged"] += 1
+            return
+        st = lstat(r)
+        if st is None:
+            self.copy(path, "restore" if same else "new")
+            return
+        if not stat.S_ISREG(st.st_mode):
+            self.n["left"] += 1
+            self.say("left", path, "not a plain file on the PDP")
+            return
+        if self.ours(path, st):
+            if not same:
+                self.copy(path, "update")
+                return
+            if m[3] != mode:
+                self.chmod(path, r, mode)
+            self.n["unchanged"] += 1
+            return
+        # The PDP has something this command did not put there, or its
+        # recorded size and time no longer hold.  Only its contents can say.
+        if self.dry:
+            if st.st_size != size and not same:
+                self.n["copied"] += 1
+                self.say("replace", path, "differs on the PDP; saved first unless it is the last copy sent")
+            else:
+                self.n["unknown"] += 1
+            return
+        rdata = read(r)
+        rh = sha(rdata)
+        if rh == h:                             # already what we would send
+            if mode & 0o111 and not st.st_mode & 0o111:
+                os.chmod(r, mode)
+            self.record(path, h, st, mode)
+            self.n["adopted"] += 1
+            return
+        if m is not None and rh == m[0]:
+            self.copy(path, "update")           # our own copy; only its time moved
+            return
+        self.save(path, rdata)
+        self.copy(path, "restore" if same else "replace")
+
+    def chmod(self, path, r, mode):
+        st = lstat(r)
+        if st is None or not stat.S_ISREG(st.st_mode):
+            return
+        if not self.dry:
+            os.chmod(r, mode)
+            self.manifest[path][3] = mode
+            self.changed()
+        self.say("chmod", path, "%o" % mode)
+
+    def delete(self, path):
+        m = self.manifest[path]
+        r = os.path.join(self.dest, path)
+        st = lstat(r)
+        if st is None or not stat.S_ISREG(st.st_mode):
+            if not self.dry:
+                del self.manifest[path]         # already gone from the PDP
+                self.changed()
+            return
+        self.n["deleted"] += 1
+        if self.dry:
+            self.say("delete", path, "" if self.ours(path, st)
+                     else "changed on the PDP; saved first")
+            return
+        if not self.ours(path, st):
+            rdata = read(r)
+            if sha(rdata) != m[0]:
+                self.save(path, rdata)
+        os.unlink(r)
+        del self.manifest[path]
+        self.changed()
+        self.say("delete", path)
+        d = os.path.dirname(r)
+        while d != self.dest and len(d) > len(self.dest):
+            try:
+                os.rmdir(d)                     # only if now empty
+            except OSError:
+                break
+            self.dirs.discard(d)
+            d = os.path.dirname(d)
+
+    def run(self):
+        start = time.time()
+        self.manifest = load_manifest(self.dest)
+        if not self.manifest and not self.opts.quiet:
+            say(self.name, "note", "nothing has been sent here by pdpsync before; "
+                + ("the first real run reads and compares what is already there"
+                   if self.dry else
+                   "reading and comparing what is already there, which takes a while"))
+        try:
+            for path in sorted(self.local):
+                if STOP.is_set():
+                    break
+                try:
+                    self.one(path)
+                except OSError as e:
+                    self.n["errors"] += 1
+                    self.say("error", path, str(e))
+            gone = [] if self.opts.no_delete else sorted(
+                p for p in self.manifest
+                if p not in self.local and self.in_scope(p))
+            for path in gone:
+                if STOP.is_set():
+                    break
+                try:
+                    self.delete(path)
+                except OSError as e:
+                    self.n["errors"] += 1
+                    self.say("error", path, str(e))
+        finally:
+            self.flush()
+        n = self.n
+        parts = ["%d %s" % (n["copied"], "to copy" if self.dry else "copied")]
+        if n["deleted"]:
+            parts.append("%d %s" % (n["deleted"], "to delete" if self.dry else "deleted"))
+        if n["unknown"]:
+            parts.append("%d on the PDP still to be compared" % n["unknown"])
+        if n["adopted"]:
+            parts.append("%d already current" % n["adopted"])
+        parts.append("%d unchanged" % n["unchanged"])
+        if n["left"]:
+            parts.append("%d left alone" % n["left"])
+        if n["errors"]:
+            parts.append("%d ERRORS" % n["errors"])
+        text = ", ".join(parts) + "; %.1f s" % (time.time() - start)
+        if n["saved"]:
+            text += "\n%-8s          %d PDP versions kept in %s" % (
+                "", n["saved"], self.backup_dir)
+        say(self.name, "stopped" if STOP.is_set() else "done", text)
+        return n["errors"] == 0 and not STOP.is_set()
+
+
+def main():
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("paths", nargs="*", help="files or directories to send "
+                   "(default: %s)" % " ".join(DEFAULT_PATHS))
+    p.add_argument("-n", "--dry-run", action="store_true",
+                   help="show what would be done; change nothing")
+    p.add_argument("-H", "--host", action="append", metavar="NAME",
+                   help="update only this machine (%s); may be repeated"
+                   % ", ".join(sorted(TARGETS)))
+    p.add_argument("--to", action="append", metavar="NAME=DIR", default=[],
+                   help="update a pdpsrc directory given by path instead")
+    p.add_argument("--verify", action="store_true",
+                   help="check every file on the PDP, not only those changed here")
+    p.add_argument("--no-delete", action="store_true",
+                   help="do not delete files that were deleted here")
+    p.add_argument("-q", "--quiet", action="store_true",
+                   help="print only problems and the summary")
+    opts = p.parse_args()
+
+    targets = dict(TARGETS)
+    extra = []
+    for spec in opts.to:
+        name, sep, d = spec.partition("=")
+        if not sep or not name or not d:
+            p.error("--to takes NAME=DIR")
+        targets[name] = dict(dest=d)
+        extra.append(name)
+    names = opts.host or extra or sorted(TARGETS)
+    for name in names:
+        if name not in targets:
+            p.error("unknown machine %s (known: %s)" % (name, ", ".join(sorted(targets))))
+
+    # Paths given on the command line are relative to where it was typed.
+    cwd = os.path.realpath(os.getcwd())
+    root = os.path.realpath(ROOT)
+    inside = cwd == root or cwd.startswith(root + os.sep)
+    base = cwd if (opts.paths and inside) else root
+    paths = opts.paths or DEFAULT_PATHS
+    scope = []
+    for a in paths:
+        rel = os.path.relpath(os.path.realpath(os.path.join(base, a)), root)
+        if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+            p.error("%s is outside %s" % (a, ROOT))
+        scope.append(rel)
+
+    def in_scope(path):
+        return any(s == "." or path == s or path.startswith(s + "/") for s in scope)
+
+    try:
+        local, refused = scan_local(base, paths)
+    except subprocess.CalledProcessError:
+        sys.exit("pdpsync: git could not list the files under %s" % base)
+    for path, why in refused:
+        say("local", "not sent", path, why)
+
+    results = {}
+
+    def work(name):
+        try:
+            dest = prepare(name, targets[name])
+            results[name] = Sync(name, dest, local, in_scope, opts).run()
+        except Skip as e:
+            say(name, "SKIPPED", str(e))
+            results[name] = False
+        except Exception as e:              # report, and let the others finish
+            say(name, "FAILED", "%s: %s" % (type(e).__name__, e))
+            results[name] = False
+
+    threads = [threading.Thread(target=work, args=(n,), daemon=True) for n in names]
+    for t in threads:
+        t.start()
+    try:
+        while any(t.is_alive() for t in threads):
+            for t in threads:
+                t.join(0.2)
+    except KeyboardInterrupt:
+        STOP.set()                          # each finishes its file and saves its manifest
+        say("pdpsync", "stopping", "after the current file")
+        for t in threads:
+            t.join()
+        sys.exit(130)
+    sys.exit(0 if all(results.get(n) for n in names) else 1)
+
+
+if __name__ == "__main__":
+    main()
