@@ -35,7 +35,7 @@ The VPS downloads the two files below over HTTPS from `pdp1173.com`. If the orig
 
 | Release file | SHA-256 |
 |---|---|
-| `bootstrap-dpak.sh` | `f74147b80de0a14fad6612600bcf7ec6bd56e63d17302e463c7ec747a8a913c3` |
+| `bootstrap-dpak.sh` | `d795e4976738587bfd36e542e0823ba99b2a98cc6a037ab7751f09c2c6d813fa` |
 | `bootstrap.tar` | `08a86c9644364c0d5db8e33565a7d84b23e14e04de18dc38ccec67ec346910d9` |
 
 The installer creates a dedicated nologin account and a read-only chroot containing exactly those files. The verifier also checks that the anonymous user cannot create a directory. It uses an existing vsftpd binary when available. Otherwise it downloads the distribution package, installs its runtime dependencies, and extracts just the binary to `/usr/local/libexec/dpak/vsftpd`. The socket is managed by `dpak-ftp.socket`. Account logins and uploads are disabled. Both active and passive data connections require the data peer to match the control peer.
