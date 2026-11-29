@@ -20,14 +20,14 @@ import urllib.request
 
 FILES = ("bootstrap-dpak.sh", "bootstrap.tar", "dpak", "bootstrap-source.sh")
 PINNED = (
-    "29fca73f79348a0c8b6c5eaca50716c8324bc1ddb3fab60be325df13b39eae55",
-    "99de6f1904d18131448ff5646f66a47213f58455633b9fbc85cc8bf881a32770",
-    "e3c237cff9fd2a4dfcd92121a9b31e13cdb200df8c93830df99f21d5fb6bd7b2",
-    "ce20af6fd2564a1f6144d4f1fd343d29fc27085975db0af02447a0e10be36570",
+    "7268c97ebe2a1cf9a926e0aa53709eec37d53a515babd72e0e82fc375e68d31a",
+    "7fde824813ecce18434866c48d58f49bff44ce3c7701a2dccfad9ffcdbe5a61c",
+    "9d64ac4f7a4e90c6a4aeec591dd590f18587db0640f520055aeba867ca049760",
+    "47c135e5a1a18b8ccb0d7456238314c1481c102c743fb0df86168be0e6b8d24c",
 )
 ORIGIN = "https://pdp1173.com/dpak/"
 RELEASE_COPY = ("https://raw.githubusercontent.com/davepl/pdpsrc/"
-                "7ee4a18c40231157239ba599c99bb198b7c3d8d0/bsd/dpak/repository/")
+                "ff3857371c5d8cb8cbfbfbda1f7de779c1cf9476/bsd/dpak/repository/")
 LIMIT = 8 * 1024 * 1024
 BASE = Path("/srv/dpak-ftp")
 CURRENT = BASE / "current"
