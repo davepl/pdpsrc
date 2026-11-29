@@ -1,0 +1,22 @@
+.TH DRY 1
+.SH NAME
+dry, dry29 \- run the Dhrystone 2.2 integer benchmark
+.SH SYNOPSIS
+.B dry
+[iterations]
+.br
+.B dry29
+[iterations]
+.SH DESCRIPTION
+The programs time the Dhrystone workload with process CPU ticks and print
+final values for comparison. The optional positive decimal count sets the
+initial number of iterations. Short runs repeat with a larger count.
+Dry29 uses integer arithmetic to calculate its rate.
+.SH EXAMPLES
+.nf
+dry 5000
+dry29 5000
+.fi
+.SH NOTES
+Record the executable, compiler options, machine model and clock frequency
+when comparing runs. Emulated timings depend on simulator configuration.

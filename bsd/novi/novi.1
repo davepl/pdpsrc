@@ -1,0 +1,14 @@
+.TH NOVI 1
+.SH NAME
+novi \- edit a file on a VT100-compatible terminal
+.SH SYNOPSIS
+.B novi
+[file]
+.SH DESCRIPTION
+Use the arrow keys to move and type to insert text.
+Insert toggles overwrite mode. Control-O writes the buffer, Control-W
+searches, Control-R inserts another file and Control-X exits.
+Control-K cuts a line and Control-U restores it. Control-G displays help.
+.SH FILES
+Two temporary files in /tmp hold the text on either side of the cursor.
+Saving requires space in the destination directory for a replacement file.

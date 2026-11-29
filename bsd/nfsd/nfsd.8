@@ -1,0 +1,25 @@
+.TH NFSD 8
+.SH NAME
+nfsd \- serve 2.11BSD directories over NFS version 3
+.SH SYNOPSIS
+.B /usr/local/sbin/nfsd
+[-d] [-f exports] [-p port] [-P pmapport] [-w window]
+.SH DESCRIPTION
+Serves NFSv3 over TCP, plus MOUNT and portmapper over TCP and UDP.
+The default ports are 2049 and 111. Use -d to run in the foreground.
+Installation does not start a service. Configure exports before starting.
+.SH FILES
+/etc/exports lists an absolute directory, optional comma-separated options
+prefixed by a dash, and optional IPv4 addresses or CIDR networks per line.
+For example:
+.nf
+/usr/share -ro,resvport 192.168.1.0/24
+.fi
+The default is read-only. An entry without hosts permits any client.
+AUTH_SYS relies on the client to supply numeric user and group IDs.
+Use mapall=uid:gid to select a single local identity.
+.SH SIGNALS
+SIGHUP rereads exports. A configuration error disables exports until corrected
+and reloaded. SIGTERM stops the daemon.
+.SH LIMITS
+No locking, NFS over UDP, or MKNOD. Up to eight exports and six hosts per export.

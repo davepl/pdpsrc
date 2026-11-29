@@ -92,10 +92,10 @@ getip(s, ap)
 		if (*s < '0' || *s > '9')
 			return (char *)0;
 		n = 0;
-		while (*s >= '0' && *s <= '9')
+		while (*s >= '0' && *s <= '9') {
 			n = n * 10 + (*s++ - '0');
-		if (n > 255)
-			return (char *)0;
+			if (n > 255) return (char *)0;
+		}
 		a = (a << 8) | (u32)n;
 		if (i < 3 && *s++ != '.')
 			return (char *)0;
@@ -127,6 +127,22 @@ ex_allowed(ex)
  * Options: ro (the default), rw, root, mapall=uid[:gid], resvport.
  * Returns the number of mistakes found.
  */
+/* Parse bounded decimal fields without overflowing a PDP-11 int. */
+static long
+number(s, max)
+    char *s;
+    long max;
+{
+    long n = 0;
+    if (!*s) return -1;
+    while (*s) {
+        if (*s < '0' || *s > '9') return -1;
+        n = n * 10 + (*s++ - '0');
+        if (n > max) return -1;
+    }
+    return n;
+}
+
 static int
 readexports()
 {
@@ -139,6 +155,7 @@ readexports()
 	u32 a;
 	int bad, n, lineno, bits;
 
+	nexports = 0;
 	f = fopen(expfile, "r");
 	if (f == 0) {
 		syslog(LOG_ERR, "%s: %m", expfile);
@@ -148,6 +165,7 @@ readexports()
 	bad = lineno = 0;
 	while (fgets(line, sizeof(line), f)) {
 		lineno++;
+		if (!strchr(line, '\n') && !feof(f)) { bad = 1; break; }
 		p = line;
 		ex = (struct export *)0;
 		for (;;) {
@@ -204,14 +222,17 @@ readexports()
 						g = strchr(w, ':');
 						if (g)
 							*g++ = 0;
-						if (*w >= '0' && *w <= '9') {
-							ex->mapuid = atoi(w);
+						if ((g && number(g, 65535L) < 0) ||
+						    (*w >= '0' && *w <= '9' && number(w, 65535L) < 0)) {
+							bad = 1;
+						} else if (*w >= '0' && *w <= '9') {
+							ex->mapuid = number(w, 65535L);
 							ex->mapgid = g ?
-							    atoi(g) : NOBODY;
+							    number(g, 65535L) : NOBODY;
 						} else if ((pw = getpwnam(w))) {
 							ex->mapuid = pw->pw_uid;
 							ex->mapgid = g ?
-							    atoi(g) : pw->pw_gid;
+							    number(g, 65535L) : pw->pw_gid;
 						} else {
 							syslog(LOG_ERR,
 					    "%s line %d: no user %s",
@@ -231,7 +252,7 @@ readexports()
 			q = getip(w, &a);
 			bits = 32;
 			if (q && *q == '/')
-				bits = atoi(q + 1);
+				bits = number(q + 1, 32L);
 			else if (q && *q)
 				q = 0;
 			if (q == 0 || bits < 0 || bits > 32 ||
@@ -247,7 +268,9 @@ readexports()
 			ex->nhosts++;
 		}
 	}
+	if (ferror(f)) bad = 1;
 	fclose(f);
+	if (bad) nexports = 0;
 	return bad;
 }
 

@@ -54,8 +54,6 @@ popone(int fd, off_t *len)
 	if (read(fd, (char *)&c, 1) != 1)
 		return -1;
 	--*len;
-	if (ftruncate(fd, *len) < 0)
-		return -1;
 	return (int)c;
 }
 
@@ -210,11 +208,12 @@ buf_left(struct buffer *b)
 {
 	int ch;
 
-	ch = popone(b->left, &b->nleft);
+	ch = buf_get(b, b->nleft - 1);
 	if (ch < 0)
 		return -1;
 	if (lseek(b->right, b->nright, L_SET) < 0 || putone(b->right, ch) < 0)
 		return -1;
+	--b->nleft;
 	++b->nright;
 	uncache(b);
 	return 0;
@@ -225,11 +224,12 @@ buf_right(struct buffer *b)
 {
 	int ch;
 
-	ch = popone(b->right, &b->nright);
+	ch = buf_get(b, b->nleft);
 	if (ch < 0)
 		return -1;
 	if (lseek(b->left, b->nleft, L_SET) < 0 || putone(b->left, ch) < 0)
 		return -1;
+	--b->nright;
 	++b->nleft;
 	uncache(b);
 	return 0;
@@ -320,11 +320,11 @@ buf_save(struct buffer *b, char *name)
 	out = mkstemp(temp);
 	if (out < 0)
 		return -1;
-	if (have_mode)
-		(void)fchmod(out, st.st_mode & 07777);
 	ok = copy_forward(out, b->left, b->nleft);
 	if (ok == 0)
 		ok = copy_reverse(out, b->right, b->nright);
+	if (ok == 0 && have_mode && fchmod(out, st.st_mode & 0777) < 0)
+		ok = -1;
 	if (close(out) < 0)
 		ok = -1;
 	if (ok == 0 && rename(temp, name) < 0)

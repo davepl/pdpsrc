@@ -70,6 +70,12 @@ main(void)
 	}
 	if (buf_seek(&b, (off_t)1000) < 0 || b.changed)
 		fail("seek changed document");
+	fd = b.right;
+	b.right = -1;
+	if (buf_left(&b) == 0 || buf_pos(&b) != 1000 ||
+	    buf_size(&b) != TEST_SIZE || buf_get(&b, 999) != value_at(999))
+		fail("failed cursor movement lost text");
+	b.right = fd;
 	if (buf_insert(&b, 'Z') < 0)
 		fail("insert");
 	if (buf_delete(&b) != value_at(1000))

@@ -35,7 +35,7 @@ ${AWK} 'BEGIN { ksh = '$which'; pr = 1 }
     /^\.sh\)/ { pr = 1; next }
     /^\.ksh\(/ { pr = ksh; next }
     /^\.ksh\)/ { pr = 1; next }
-    { if (pr) print $0 } ' < $man
+    { if (pr) print $0 } ' < "$man" || exit 1
 
 [ $verbose = yes ] && echo "$0: All done" 1>&2
 

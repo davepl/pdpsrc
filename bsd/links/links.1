@@ -1,0 +1,19 @@
+.TH LINKS 1
+.SH NAME
+links \- browse HTTP and local HTML on a PDP-11
+.SH SYNOPSIS
+.B links
+[-no-connect] [-dump | -source] [URL or file]
+.SH DESCRIPTION
+The 2.11BSD port of Links 1.00pre12 supports small pages, hyperlinks, tables
+and GET forms. Use an 80 by 24 VT100 terminal. Up and Down select links,
+Enter follows a link, Left goes back, g opens a URL and q quits.
+Use -dump for rendered text or -source for the original bytes.
+.SH EXAMPLES
+.nf
+links http://frogfind.com/
+links -no-connect -dump page.html
+.fi
+.SH LIMITS
+Use plain HTTP. Large pages and long sessions can exhaust the PDP-11 data
+space. Restart the browser if memory is exhausted.

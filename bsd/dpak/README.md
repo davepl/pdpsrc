@@ -122,3 +122,9 @@ Install, update, upgrade, and remove normally run as root. Search, list, info, f
 ## Choose a mirror
 
 The default package repository is `http://pdp1173.com/dpak`. For a different mirror of the signed repository, put its base URL on one line in `/usr/local/etc/dpak.conf`. An absolute directory path selects a local copy of the repository and works offline. The FTP commands above fetch the initial installer. Routine `dpak` commands fetch packages from the configured HTTP mirror or local directory.
+
+## Package manuals
+
+After installing a package, run `man -M /usr/local/man novi` (substitute the command name). Preformatted pages are included for the native manual reader. For the NFS server use `man -M /usr/local/man nfsd`. Installation places the daemon at `/usr/local/sbin/nfsd`. Choose and configure exports before starting it. The packaged shell is available at `/usr/local/bin/ksh`.
+
+Run `dpak update` before looking for newly published packages. Use `dpak search` to see the current catalog and `dpak files name` to see exactly where a package installed its programs and manuals.
