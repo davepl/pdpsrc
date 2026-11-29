@@ -15,6 +15,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 
 FILES = ("bootstrap-dpak.sh", "bootstrap.tar")
@@ -23,6 +24,8 @@ PINNED = (
     "08a86c9644364c0d5db8e33565a7d84b23e14e04de18dc38ccec67ec346910d9",
 )
 ORIGIN = "https://pdp1173.com/dpak/"
+RELEASE_COPY = ("https://raw.githubusercontent.com/davepl/pdpsrc/"
+                "6a12f053811f347501ab1ddd81644df7c322f8eb/bsd/dpak/repository/")
 LIMIT = 8 * 1024 * 1024
 BASE = Path("/srv/dpak-ftp")
 CURRENT = BASE / "current"
@@ -100,7 +103,13 @@ def fetch_release(expected):
     files = []
     opener = urllib.request.build_opener(HTTPSRedirect)
     for name, checksum in zip(FILES, expected):
-        with opener.open(ORIGIN + name, timeout=60) as response:
+        try:
+            download = opener.open(ORIGIN + name, timeout=60)
+        except (urllib.error.URLError, TimeoutError) as error:
+            print(f"{name}: primary mirror unavailable ({error}), using pinned release copy",
+                  file=sys.stderr)
+            download = opener.open(RELEASE_COPY + name, timeout=60)
+        with download as response:
             if not response.geturl().startswith("https://"):
                 raise ValueError("bootstrap download redirected off HTTPS")
             data = response.read(LIMIT + 1)

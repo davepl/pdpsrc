@@ -10,7 +10,7 @@ python3 deploy-vps.py PUBLIC_IPV4
 
 Replace `PUBLIC_IPV4` with the reserved address. To install at the VPS console itself, use `sudo python3 deploy-vps.py PUBLIC_IPV4 --local`. Use `--preflight` for a read-only check of downloads, listener availability and prerequisites.
 
-The VPS downloads the two files below over HTTPS. It checks the pinned SHA-256 values before serving either file. A client can retrieve them anonymously by IPv4 as soon as the port rules are active.
+The VPS downloads the two files below over HTTPS from `pdp1173.com`. If the origin is unreachable or declines the request, the installer fetches the same release from a pinned commit in `davepl/pdpsrc`. A digest mismatch on either host aborts installation. A client can retrieve the verified files anonymously by IPv4 as soon as the port rules are active.
 
 | Release file | SHA-256 |
 |---|---|
@@ -23,4 +23,4 @@ A local check retrieves both files in active and passive modes before the instal
 
 After the public IP check passes, create a **DNS-only A record** for the desired FTP hostname pointing to the VPS. Check DNS cutover with `python3 deploy-vps.py PUBLIC_IPV4 --verify-only --verify-host ftp.pdp1173.com`.
 
-For a new release, obtain its two digests through the maintainer's trusted channel, update the pins in the installer, then rerun the deployment command. The installer checks both new files before changing the active release and restores the previous one if a local transfer check fails. Each deployment refreshes an extracted vsftpd binary from the current distribution package and keeps the previous executable until the service passes its local transfer checks. A system-installed binary continues to receive OS-managed updates. Stop the listener with `systemctl disable --now dpak-ftp.socket` and remove its provider firewall rules when retiring the VPS.
+For a new release, obtain its two digests through the maintainer's trusted channel, publish both files to the repository and update the pins and release commit in the installer, then rerun the deployment command. The installer checks both new files before changing the active release and restores the previous one if a local transfer check fails. Each deployment refreshes an extracted vsftpd binary from the current distribution package and keeps the previous executable until the service passes its local transfer checks. A system-installed binary continues to receive OS-managed updates. Stop the listener with `systemctl disable --now dpak-ftp.socket` and remove its provider firewall rules when retiring the VPS.
