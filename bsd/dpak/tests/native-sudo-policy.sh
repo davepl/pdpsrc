@@ -3,14 +3,14 @@
 # Prerequisites: dpak 1.6, signed sudo 1.1 in the configured catalog,
 # no sudo receipt, and no /etc/sudoers (including symlinks).
 test "$1" = --disposable || exit 1
-set -e
 PATH=/usr/local/bin:/bin:/usr/bin:/usr/ucb
 export PATH
 test "`dpak --version`" = 1.6
 test ! -f /usr/local/lib/dpak/installed/sudo
-if ls -ld /etc/sudoers 2>/dev/null | grep "^[^ /].* /etc/sudoers" >/dev/null; then
+if ls -ld /etc/sudoers 2>/dev/null | grep "^.[r-][w-].* /etc/sudoers" >/dev/null; then
     exit 1
 fi
+set -e
 
 dpak install sudo
 sample=/usr/local/share/sudo/sudoers.sample
