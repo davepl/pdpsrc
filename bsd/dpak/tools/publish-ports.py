@@ -19,7 +19,7 @@ ports = {
     "novi": ("1.0", "Disk-backed full-screen editor for VT100 terminals"),
     "smbd": ("1.0", "SMB 2.0.2 file server and password utility"),
     "tmux": ("1.1", "Terminal multiplexer with detachable shell sessions"),
-    "sudo": ("1.0", "Run a command as another user (wheel members only)"),
+    "sudo": ("1.1", "Policy-based sudo and visudo for split-I/D PDP-11s"),
     "matrix": ("1.0", "Matrix rain with a downloadable VT220 katakana font"),
     "matrix2": ("1.0", "Matrix rain using the terminal's standard characters"),
     "wget": ("1.0", "Fetch an HTTP response, including headers, to stdout"),
@@ -46,7 +46,33 @@ def program(source, dest):
     dest.chmod(0o755)
 
 
+def stage_manual(project, root, command, section, source):
+    man = root / ("man/man" + section) / (command + "." + section)
+    cat = root / ("man/cat" + section) / (command + ".0")
+    copy(bsd / project / source, man)
+    if (command, section, source) == ("sudo", "1", "sudo.8"):
+        content = man.read_bytes()
+        if content.count(b".TH SUDO 8 ") != 1:
+            raise ValueError("expected one sudo(8) manual title")
+        man.write_bytes(content.replace(b".TH SUDO 8 ", b".TH SUDO 1 ", 1))
+    cat.parent.mkdir(parents=True, exist_ok=True)
+    with cat.open("wb") as out:
+        subprocess.run(["mandoc", "-Tascii", man], stdout=out, check=True)
+
+
 def stage(name, build, root):
+    if name == "sudo":
+        program(build / "sudo", root / "bin/sudo")
+        program(build / "visudo", root / "sbin/visudo")
+        for command, section in (("sudo", "8"), ("visudo", "8"), ("sudoers", "5")):
+            stage_manual(name, root, command, section, command + "." + section)
+        # Keep the old owned section 1 paths so an upgrade replaces either
+        # copy that the native manual reader might find first.
+        stage_manual(name, root, "sudo", "1", "sudo.8")
+        # dpak does not own or overwrite the live policy at /etc/sudoers.
+        copy(bsd / name / "sudoers", root / "share/sudo/sudoers.sample")
+        copy(bsd / name / "README.md", root / "share/sudo/README.md")
+        return
     section = "8" if name in ("nfsd", "smbd") else "1"
     for cmd in {"dry": ("dry", "dry29"), "rzsz": ("rz", "sz"), "smbd": ("smbd", "smbpwd")}.get(name, (name,)):
         dest = root / ("sbin" if section == "8" else "bin") / cmd
