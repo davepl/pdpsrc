@@ -77,7 +77,9 @@ long len;
     sprintf(tmp,"%s/.dpak-upgrade",dir[i]);
     if (unlink(tmp) && errno!=ENOENT) { perror(tmp); return -1; }
     rc=-1;
-    if (dp_fetch(base,file,tmp,len) || stat(tmp,&st) || st.st_size!=len ||
+    printf("Fetching dpak %s (%ld bytes)\n",version,len);
+    fflush(stdout);
+    if (dp_fetch_package(base,file,tmp,len) || stat(tmp,&st) || st.st_size!=len ||
         dp_sha256(tmp,hash) || strcmp(sum,hash)) {
         fputs("dpak: client download or digest check failed\n",stderr); goto out;
     }

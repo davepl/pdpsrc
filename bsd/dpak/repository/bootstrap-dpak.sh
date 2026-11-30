@@ -18,6 +18,7 @@ cat > net.h <<'DPAK_SOURCE' || exit 1
 
 /* Return 0 on success, -1 on error. dest must be a new pathname. */
 extern int dp_fetch();
+extern int dp_fetch_package(); /* Same, with progress on stdout. */
 extern int dp_sha256();  /* (path, hex): hex points to 65 bytes. */
 extern int dp_verify();  /* (indexpath, sigpath, trusted_modulus_path) */
 
@@ -38,12 +39,16 @@ cat > net.c <<'DPAK_SOURCE' || exit 1
 #include <stdio.h>
 #include <signal.h>
 #include <string.h>
+#include <stdlib.h>
 #if defined(pdp11) || defined(__pdp11__)
-extern int read(), write(), close(), unlink();
+extern int read(), write(), close(), unlink(), isatty();
+extern int tgetent(), tgetnum(), tputs(), gettimeofday();
+extern char *tgetstr();
 typedef int socksize;
 #else
 #include <unistd.h>
 #include <strings.h>
+#include <termcap.h>
 typedef socklen_t socksize;
 #endif
 
@@ -51,6 +56,7 @@ typedef socklen_t socksize;
 #define HOSTMAX 128
 #define HLINE 1024
 #define WAITSEC 45
+
 
 static char block[2048], hline[HLINE], urlpath[URLMAX], authority[HOSTMAX];
 static int pos, used;
@@ -347,11 +353,103 @@ long limit, *size;
     return fd;
 }
 
+/* Signed package sizes are limited to 8 MiB. Use integer arithmetic so
+ * progress also runs on machines with no floating-point hardware. */
+static char tc_entry[1024], tc_area[1024];
+static char *tc_cr, *tc_ce, *tc_left;
+static struct timeval started;
+static long last_tick;
+static int tc_cols, displayed, timed;
+
+static int
+termout(c)
+int c;
+{
+    return putchar(c);
+}
+
+static void
+progress_start()
+{
+    char *term, *area;
+    tc_cr = tc_ce = tc_left = NULL;
+    tc_cols = displayed = 0;
+    last_tick = -100L;
+    timed = gettimeofday(&started, 0) == 0;
+    term = getenv("TERM");
+    if (!isatty(1) || !term || !*term || !strcmp(term,"dumb") ||
+        tgetent(tc_entry, term) != 1)
+        return;
+    area = tc_area;
+    tc_cr = tgetstr("cr", &area);
+    tc_ce = tgetstr("ce", &area);
+    tc_left = tgetstr("le", &area);
+    if (!tc_left) tc_left = tgetstr("bc", &area);
+    tc_cols = tgetnum("co");
+}
+
+/* final: 0 = live, 1 = finished, -1 = incomplete. */
+static void
+progress_show(total, length, final)
+long total, length;
+int final;
+{
+    struct timeval now;
+    long secs, tick, pct, left, rate, eta;
+    int width, i;
+    char line[160], speed[24], estimate[24];
+
+    if (!final && ((!tc_cr && !tc_left) || !tc_ce || !timed || tc_cols < 2))
+        return;
+    tick = 0;
+    if (timed && gettimeofday(&now, 0) == 0) {
+        secs = now.tv_sec - started.tv_sec;
+        if (secs > 1000000L) secs = 1000000L;
+        if (secs >= 0)
+            tick = secs*100L + (now.tv_usec-started.tv_usec)/10000L;
+        if (tick < 0) tick = 0;
+    }
+    if (!final && tick-last_tick < 100L)
+        return;
+    left = length-total;
+    pct = length ? (total*100L)/length : 100L;
+    rate = tick ? (total*100L)/tick : 0L;
+    if (rate) sprintf(speed,"%ld B/s",rate);
+    else strcpy(speed,"-- B/s");
+    if (!left) strcpy(estimate,"0s");
+    else if (rate) {
+        eta = (left-1L)/rate+1L;
+        if (eta >= 60L) sprintf(estimate,"%ldm %02lds",eta/60L,eta%60L);
+        else sprintf(estimate,"%lds",eta);
+    } else strcpy(estimate,"--");
+    sprintf(line,"%ld%%  %ld B received  %ld B left  %s  ETA %s%s",
+        pct,total,left,speed,estimate,final<0?" (incomplete)":"");
+    /* Old BSD sprintf need not return a character count. */
+    width = strlen(line);
+    if (!final && width >= tc_cols)
+        return;
+    if (displayed) {
+        if (tc_cr) tputs(tc_cr, 1, termout);
+        else for (i = 0; i < displayed; ++i) tputs(tc_left, 1, termout);
+    }
+    fputs(line,stdout);
+    if (displayed)
+        tputs(tc_ce, 1, termout);
+    if (final)
+        putchar('\n');
+    else {
+        last_tick = tick;
+        displayed = width;
+    }
+    fflush(stdout);
+}
+
 /* dest is a fresh path in a caller-owned private work directory. */
-int
-dp_fetch(base, name, dest, limit)
+static int
+fetch(base, name, dest, limit, progress)
 char *base, *name, *dest;
 long limit;
+int progress;
 {
     int in, out, net, n, rc;
     long size, total;
@@ -382,6 +480,7 @@ long limit;
     }
     rc = -1;
     total = 0;
+    if (progress) progress_start();
     for (;;) {
         n = used-pos;
         if (!n) {
@@ -405,6 +504,8 @@ long limit;
         if (fullwrite(out, block+pos, n, 0) < 0)
             break;
         total += n;
+        if (progress && total < limit)
+            progress_show(total,limit,0);
         pos = used;
     }
     close(in);
@@ -412,9 +513,27 @@ long limit;
         perror(dest);
         rc = -1;
     }
+    if (progress) progress_show(total,limit,rc || total!=limit ? -1 : 1);
     if (rc)
         unlink(dest);
     return rc;
+}
+
+
+int
+dp_fetch(base, name, dest, limit)
+char *base, *name, *dest;
+long limit;
+{
+    return fetch(base, name, dest, limit, 0);
+}
+
+int
+dp_fetch_package(base, name, dest, limit)
+char *base, *name, *dest;
+long limit;
+{
+    return fetch(base, name, dest, limit, 1);
 }
 DPAK_SOURCE
 cat > crypto.c <<'DPAK_SOURCE' || exit 1
@@ -781,9 +900,9 @@ char **argv;
     char actual[65];
     char *file = "bootstrap.tar";
     if (argc != 2) return 1;
-    if (dp_fetch(argv[1], file, file, 56320L)) return 1;
+    if (dp_fetch(argv[1], file, file, 59392L)) return 1;
     if (dp_sha256(file, actual) ||
-        strcmp(actual, "12b57776c453dd8685fdfe357006595da0d8abdc32c7d676e03912f6fbb87d4d")) {
+        strcmp(actual, "4d9c4a56a78166d66b9cf5712c5c119d0646640dbe0ea34fd519387e4850e76a")) {
         fprintf(stderr, "dpak: bootstrap SHA-256 mismatch; installation stopped.\n");
         return 1;
     }
@@ -791,7 +910,7 @@ char **argv;
 }
 DPAK_SOURCE
 echo 'Building the bootstrap downloader...'
-cc -O -i -o get get.c net.c crypto.c || exit 1
+cc -O -i -o get get.c net.c crypto.c -ltermcap || exit 1
 echo "Fetching and verifying $mirror/bootstrap.tar"
 ./get "$mirror" || exit 1
 tar xf bootstrap.tar || exit 1

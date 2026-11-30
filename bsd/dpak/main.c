@@ -12,7 +12,7 @@
 #include "net.h"
 
 #ifndef DPAK_VERSION
-#define DPAK_VERSION "1.3"
+#define DPAK_VERSION "1.4"
 #endif
 extern int selfup();
 
@@ -346,7 +346,8 @@ static int execute()
         if (lookup(name) != 1) return trouble("package disappeared",name);
         unlink(archive);
         printf("Fetching %s %s (%ld bytes)\n", name,col[1],bytes);
-        if (dp_fetch(base,col[2],archive,bytes) || stat(archive,&st) ||
+        fflush(stdout);
+        if (dp_fetch_package(base,col[2],archive,bytes) || stat(archive,&st) ||
             st.st_size != bytes || dp_sha256(archive,hash) || strcmp(col[4],hash))
             return trouble("archive download or digest check failed",name);
         if (pkg_install(name,col[1],archive,col[5])) return -1;

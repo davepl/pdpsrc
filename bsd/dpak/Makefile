@@ -2,12 +2,13 @@
 CC=cc
 CFLAGS=-O
 LDFLAGS=-i
+LIBS=-ltermcap
 OBJS=main.o client.o net.o crypto.o self.o remove.o
 
 all: dpak
 
 dpak: $(OBJS)
-	$(CC) $(LDFLAGS) -o dpak $(OBJS)
+	$(CC) $(LDFLAGS) -o dpak $(OBJS) $(LIBS)
 
 main.o: main.c pkg.h net.h
 client.o: client.c pkg.h mantext.h

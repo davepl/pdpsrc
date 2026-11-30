@@ -58,7 +58,7 @@ char **argv;
 }
 DPAK_SOURCE
 echo 'Building the bootstrap downloader...'
-cc -O -i -o get get.c net.c crypto.c || exit 1
+cc -O -i -o get get.c net.c crypto.c -ltermcap || exit 1
 echo "Fetching and verifying $mirror/bootstrap.tar"
 ./get "$mirror" || exit 1
 tar xf bootstrap.tar || exit 1

@@ -38,7 +38,7 @@ chmod 755 dpak.new
 
 The executable also runs from another directory as `./dpak`. If an older copy is already installed in `/usr/bin`, invoke the new one by its full path or replace the existing copy there. Package files still install under `/usr/local`. The normal shell PATH setup is below.
 
-The standalone binary in this release is 48,410 bytes. Its SHA-256 is `470d52df6a9c381cac51efb14bc10dc8b255d4263ccdac2d5053097fc33d49d9`. On a Mac, use `shasum -a 256 dpak` before transferring it.
+The standalone binary in release 1.4 is 51,672 bytes. Its SHA-256 is `9657afb73d99cc3b59787dbe0687ed72b33295d4ecfa6fd73970a340c8b76988`. On a Mac, use `shasum -a 256 dpak` before transferring it.
 
 The initial executable is the trust anchor. Use a trusted LAN for plain FTP, or download the GitHub binary over HTTPS on a modern machine and transfer it to the PDP in binary mode. Once running, dpak authenticates the catalog and checks each downloaded package. An altered bootstrap executable could skip those checks.
 
@@ -143,6 +143,11 @@ Plain-text search still searches names and descriptions. `dpak install '*'` sele
 ### Upgrading dpak itself
 
 To move from 1.1 to 1.2, run `dpak upgrade` once. From 1.2 onward, `dpak update` also installs client fixes. To upgrade the other installed packages, run `dpak upgrade` as root. A newer signed client is downloaded beside the installed one, verified by size and SHA-256, and run to check its version before an atomic rename. The replacement continues the package upgrade. A failed download or version check leaves the installed executable intact. Use `dpak --version` to check the running copy. Clients predating 1.1 need one more binary or source bootstrap. For self-upgrade, install as `/usr/bin/dpak`, `/usr/local/bin/dpak`, or `/usr/local/dpak` with root ownership and protected parent directories.
+
+From dpak 1.4, package downloads show percent complete, bytes received and remaining, average
+transfer rate, and ETA. On a supported terminal, termcap redraws the same line.
+When redirected (or without usable termcap), only the final summary is printed.
+Catalog and signature refreshes are quiet.
 
 ## Choose a mirror
 
