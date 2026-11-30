@@ -12,7 +12,7 @@
 #include "net.h"
 
 #ifndef DPAK_VERSION
-#define DPAK_VERSION "1.5"
+#define DPAK_VERSION "1.6"
 #endif
 extern int selfup();
 
@@ -25,6 +25,7 @@ static char base[512], db[160], key[160], indexpath[180], fresh[180],
     sig[180], archive[180], planpath[180], namespath[180];
 static char line[1024], *col[7], ancestry[DEPTH][64];
 static FILE *plan;
+static int sudo_current;
 static long bytes;
 static int trouble(msg, arg)
 char *msg, *arg;
@@ -287,6 +288,7 @@ int depth;
     if (!n) return (!status && depth) ? 0 : trouble("package unavailable",name);
     if (!status && vercmp(v,col[1]) >= 0) {
         if (!depth) printf("%s %s is current.\n",name,v);
+        if (!strcmp(name,"sudo") && vercmp(v,"1.1") >= 0) sudo_current=1;
         return 0;
     }
     strcpy(ancestry[depth],name);
@@ -334,6 +336,13 @@ int *check;
     return found ? 0 : trouble("no package matches",arg);
 }
 
+static int sudo_setup()
+{
+    if (pconfig() < 0)
+        return trouble("sudo installed; policy setup incomplete", "retry dpak install sudo as root");
+    return 0;
+}
+
 static int execute()
 {
     char name[66], hash[65], *p;
@@ -356,6 +365,8 @@ static int execute()
             return trouble("archive digest check failed",name);
         if (pkg_install(name,col[1],archive,col[5],bytes)) return -1;
         printf("Installed %s %s\n",name,col[1]);
+        if (!strcmp(name,"sudo") && vercmp(col[1],"1.1") >= 0 &&
+            sudo_setup()) return -1;
     }
     return ferror(plan) ? -1 : 0;
 }
@@ -449,6 +460,7 @@ char **argv;
         else {
             if (!strcmp(cmd,"upgrade")) n=upgrade();
             if (!n) n=execute();
+            if (!n && sudo_current) n=sudo_setup();
             fclose(plan);
         }
     }

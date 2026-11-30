@@ -326,6 +326,77 @@ struct item *it;
     return n == 0 && (crc ^ 0xffffffffL) == it->crc;
 }
 
+/*
+ * A one-time seed, not an owned package file. Read the receipt-checked
+ * sample, prepare it on /etc's filesystem, and publish with link(2), which
+ * cannot overwrite an administrator's policy (including a dangling link).
+ */
+int
+pconfig()
+{
+    static char dest[] = "/etc/sudoers";
+    static char sample[] = "share/sudo/sudoers.sample";
+    char src[PATHSZ],tmp[32];
+    char v[NAM+1],d[DEPS+1];
+    struct item it;
+    struct stat st;
+    struct group *wheel;
+    FILE *fp;
+    unsigned long crc;
+    long left;
+    int rc,fd,in,n,wanted;
+    if (!locked || geteuid() != 0 || strcmp(prefix,"/usr/local")) return 0;
+    if (lstat(dest,&st) == 0) return 0;
+    if (errno != ENOENT) return syserr(dest);
+    if (directory("/etc",0) < 0) return -1;
+
+    sprintf(src,"%s/sudo",installed);
+    fp = record(src,v,d);
+    if (!fp) return syserr(src);
+    while ((rc = row(fp,&it)) == 1 && strcmp(it.path,sample)) ;
+    fclose(fp);
+    if (rc != 1 || it.mode != 0644 || it.size <= 0 || it.size > 8192L)
+        return fail("missing or invalid sudo policy sample",src);
+    if (parents(sample,0) < 0) return -1;
+    sprintf(src,"%s/%s",prefix,sample);
+    if (lstat(src,&st) < 0) return syserr(src);
+    if (!REG(st) || st.st_uid != 0 || st.st_size != it.size ||
+        (st.st_mode & 07777) != it.mode)
+        return fail("unsafe sudo policy sample",src);
+    if ((wheel = getgrnam("wheel")) == NULL || wheel->gr_gid != 0)
+        return fail("expected group wheel with GID zero",dest);
+    in = open(src,O_RDONLY);
+    if (in < 0) return syserr(src);
+    strcpy(tmp,"/etc/.dpak-sudo.XXXXXX");
+    fd = mkstemp(tmp);
+    if (fd < 0) { close(in); return syserr(tmp); }
+
+    rc = -1;
+    crc = 0xffffffffL;
+    for (left = it.size; left > 0; left -= n) {
+        wanted = left > (long)sizeof(block) ? sizeof(block) : (int)left;
+        n = read(in,(char *)block,wanted);
+        if (n <= 0) break;
+        crc = updatecrc(crc,block,n);
+        if (write(fd,(char *)block,n) != n) break;
+    }
+    if (left || read(in,(char *)block,1) != 0 ||
+        (crc ^ 0xffffffffL) != it.crc)
+        fail("sudo policy sample copy or checksum failed",src);
+    else if (fchown(fd,0,wheel->gr_gid) < 0 || fchmod(fd,0440) < 0 ||
+             fsync(fd) < 0)
+        syserr(tmp);
+    else rc = 0;
+    close(in);
+    if (close(fd) < 0 && rc == 0) rc = syserr(tmp);
+    if (rc == 0) {
+        if (link(tmp,dest) == 0) puts("Created /etc/sudoers; wheel uses its own passwords.");
+        else if (errno != EEXIST) rc = syserr(dest);
+    }
+    if (unlink(tmp) < 0 && rc == 0) rc = syserr(tmp);
+    return rc;
+}
+
 static int
 inspect(name,action,out)
 char *name,*out;

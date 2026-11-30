@@ -46,7 +46,7 @@ cat >main.c <<'DPAK_SOURCE_END' || exit 1
 #include "net.h"
 
 #ifndef DPAK_VERSION
-#define DPAK_VERSION "1.5"
+#define DPAK_VERSION "1.6"
 #endif
 extern int selfup();
 
@@ -59,6 +59,7 @@ static char base[512], db[160], key[160], indexpath[180], fresh[180],
     sig[180], archive[180], planpath[180], namespath[180];
 static char line[1024], *col[7], ancestry[DEPTH][64];
 static FILE *plan;
+static int sudo_current;
 static long bytes;
 static int trouble(msg, arg)
 char *msg, *arg;
@@ -321,6 +322,7 @@ int depth;
     if (!n) return (!status && depth) ? 0 : trouble("package unavailable",name);
     if (!status && vercmp(v,col[1]) >= 0) {
         if (!depth) printf("%s %s is current.\n",name,v);
+        if (!strcmp(name,"sudo") && vercmp(v,"1.1") >= 0) sudo_current=1;
         return 0;
     }
     strcpy(ancestry[depth],name);
@@ -368,6 +370,13 @@ int *check;
     return found ? 0 : trouble("no package matches",arg);
 }
 
+static int sudo_setup()
+{
+    if (pconfig() < 0)
+        return trouble("sudo installed; policy setup incomplete", "retry dpak install sudo as root");
+    return 0;
+}
+
 static int execute()
 {
     char name[66], hash[65], *p;
@@ -390,6 +399,8 @@ static int execute()
             return trouble("archive digest check failed",name);
         if (pkg_install(name,col[1],archive,col[5],bytes)) return -1;
         printf("Installed %s %s\n",name,col[1]);
+        if (!strcmp(name,"sudo") && vercmp(col[1],"1.1") >= 0 &&
+            sudo_setup()) return -1;
     }
     return ferror(plan) ? -1 : 0;
 }
@@ -483,6 +494,7 @@ char **argv;
         else {
             if (!strcmp(cmd,"upgrade")) n=upgrade();
             if (!n) n=execute();
+            if (!n && sudo_current) n=sudo_setup();
             fclose(plan);
         }
     }
@@ -817,6 +829,77 @@ struct item *it;
         crc = updatecrc(crc,block,n);
     close(fd);
     return n == 0 && (crc ^ 0xffffffffL) == it->crc;
+}
+
+/*
+ * A one-time seed, not an owned package file. Read the receipt-checked
+ * sample, prepare it on /etc's filesystem, and publish with link(2), which
+ * cannot overwrite an administrator's policy (including a dangling link).
+ */
+int
+pconfig()
+{
+    static char dest[] = "/etc/sudoers";
+    static char sample[] = "share/sudo/sudoers.sample";
+    char src[PATHSZ],tmp[32];
+    char v[NAM+1],d[DEPS+1];
+    struct item it;
+    struct stat st;
+    struct group *wheel;
+    FILE *fp;
+    unsigned long crc;
+    long left;
+    int rc,fd,in,n,wanted;
+    if (!locked || geteuid() != 0 || strcmp(prefix,"/usr/local")) return 0;
+    if (lstat(dest,&st) == 0) return 0;
+    if (errno != ENOENT) return syserr(dest);
+    if (directory("/etc",0) < 0) return -1;
+
+    sprintf(src,"%s/sudo",installed);
+    fp = record(src,v,d);
+    if (!fp) return syserr(src);
+    while ((rc = row(fp,&it)) == 1 && strcmp(it.path,sample)) ;
+    fclose(fp);
+    if (rc != 1 || it.mode != 0644 || it.size <= 0 || it.size > 8192L)
+        return fail("missing or invalid sudo policy sample",src);
+    if (parents(sample,0) < 0) return -1;
+    sprintf(src,"%s/%s",prefix,sample);
+    if (lstat(src,&st) < 0) return syserr(src);
+    if (!REG(st) || st.st_uid != 0 || st.st_size != it.size ||
+        (st.st_mode & 07777) != it.mode)
+        return fail("unsafe sudo policy sample",src);
+    if ((wheel = getgrnam("wheel")) == NULL || wheel->gr_gid != 0)
+        return fail("expected group wheel with GID zero",dest);
+    in = open(src,O_RDONLY);
+    if (in < 0) return syserr(src);
+    strcpy(tmp,"/etc/.dpak-sudo.XXXXXX");
+    fd = mkstemp(tmp);
+    if (fd < 0) { close(in); return syserr(tmp); }
+
+    rc = -1;
+    crc = 0xffffffffL;
+    for (left = it.size; left > 0; left -= n) {
+        wanted = left > (long)sizeof(block) ? sizeof(block) : (int)left;
+        n = read(in,(char *)block,wanted);
+        if (n <= 0) break;
+        crc = updatecrc(crc,block,n);
+        if (write(fd,(char *)block,n) != n) break;
+    }
+    if (left || read(in,(char *)block,1) != 0 ||
+        (crc ^ 0xffffffffL) != it.crc)
+        fail("sudo policy sample copy or checksum failed",src);
+    else if (fchown(fd,0,wheel->gr_gid) < 0 || fchmod(fd,0440) < 0 ||
+             fsync(fd) < 0)
+        syserr(tmp);
+    else rc = 0;
+    close(in);
+    if (close(fd) < 0 && rc == 0) rc = syserr(tmp);
+    if (rc == 0) {
+        if (link(tmp,dest) == 0) puts("Created /etc/sudoers; wheel uses its own passwords.");
+        else if (errno != EEXIST) rc = syserr(dest);
+    }
+    if (unlink(tmp) < 0 && rc == 0) rc = syserr(tmp);
+    return rc;
 }
 
 static int
@@ -2497,7 +2580,7 @@ cat >pkg.h <<'DPAK_SOURCE_END' || exit 1
 #define pkg_names pnames
 extern int pinst(), premove(), plist(), pfiles(), pvers(), pverify();
 extern int pdeps(), plock(), pnames();
-extern int pmanual();
+extern int pmanual(), pconfig();
 extern int isglob(), pmatch(), rmset();
 DPAK_SOURCE_END
 cat >mantext.h <<'DPAK_SOURCE_END' || exit 1
@@ -2520,6 +2603,9 @@ cat >mantext.h <<'DPAK_SOURCE_END' || exit 1
 "     first install fetches a catalog if necessary. upgrade refreshes\n",
 "     the catalog, upgrades dpak first, then upgrades installed packages.\n",
 "     The new client checks its version before replacing the old executable.\n",
+"\n",
+"     Installing sudo 1.1 or later creates /etc/sudoers only if absent.\n",
+"     An existing policy is left alone and removal keeps the policy.\n",
 "\n",
 "     list shows installed packages. search finds names and descriptions.\n",
 "     Quote * (any characters) or ? (one character) to match whole package\n",
@@ -2571,6 +2657,9 @@ DESCRIPTION
      first install fetches a catalog if necessary. upgrade refreshes
      the catalog, upgrades dpak first, then upgrades installed packages.
      The new client checks its version before replacing the old executable.
+
+     Installing sudo 1.1 or later creates /etc/sudoers only if absent.
+     An existing policy is left alone and removal keeps the policy.
 
      list shows installed packages. search finds names and descriptions.
      Quote * (any characters) or ? (one character) to match whole package

@@ -1,4 +1,4 @@
-dpak	1.5	dpak-1.5.bin	52694	2366f8760d7c60b92ad05dc8d3b9443e2617c907c49a3582d86a8e9691202244	-	Signed binary package manager for 2.11BSD
+dpak	1.6	dpak-1.6.bin	54636	ca8cf6360a2a0df52d3eba60dcbe2ac9f9befb38ec27634f280b96f64751f902	-	Signed binary package manager for 2.11BSD
 dry	2.2.1	dry-2.2.1.tar	37376	5d86021bbb83324d71ae0481a84b5a58ce66cd02390c0c2e9cb33f8e92de6990	-	Dhrystone 2.2 benchmark and integer-only dry29 variant
 ksh	5.2.14	ksh-5.2.14.tar	498688	e0fd8a9c2cd9273e80ef1ab684fa8cd71f0e63c31ad632084d0439e72df92dfe	-	PD Korn shell with job control and command-line editing
 links	1.0.12	links-1.0.12.tar	308736	e03fc4f61972cc4e059cfb358a96b723f816ed104711da5d6271e0023aa03ca9	-	HTTP and local HTML browser for split-I/D PDP-11s
