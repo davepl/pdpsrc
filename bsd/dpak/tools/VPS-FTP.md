@@ -37,10 +37,10 @@ The VPS downloads the release files over HTTPS from a pinned GitHub commit. If G
 
 | Release file | SHA-256 |
 |---|---|
-| `bootstrap-dpak.sh` | `18b25dc4446b33a288e01aeb3e98e29543adc431e367d83eb307fc8dce020e5e` |
-| `bootstrap.tar` | `4d9c4a56a78166d66b9cf5712c5c119d0646640dbe0ea34fd519387e4850e76a` |
-| `dpak` | `9657afb73d99cc3b59787dbe0687ed72b33295d4ecfa6fd73970a340c8b76988` |
-| `bootstrap-source.sh` | `f52c499e5187ff05563de2de51f2e28e925c4fb930724156c77d08e52f029b78` |
+| `bootstrap-dpak.sh` | `0e5f3d54293a313d9193f48d996cec118cb1298cac8f1a36125d378bdd80911a` |
+| `bootstrap.tar` | `e84eda64ceba49721785cb94535051d95be737970c9e57f70c720c1fce468b3e` |
+| `dpak` | `2366f8760d7c60b92ad05dc8d3b9443e2617c907c49a3582d86a8e9691202244` |
+| `bootstrap-source.sh` | `c20c1dfd33c7af505fa79e52731b35689cbde62465de97e06e67f4a76f056e68` |
 
 The installer creates a dedicated nologin account and a read-only chroot containing exactly those files. The verifier also checks that the anonymous user cannot create a directory. It uses an existing vsftpd binary when available. Otherwise it downloads the distribution package, installs its runtime dependencies, and extracts just the binary to `/usr/local/libexec/dpak/vsftpd`. The socket is managed by `dpak-ftp.socket`. Account logins and uploads are disabled. Both active and passive data connections require the data peer to match the control peer.
 
