@@ -11,7 +11,7 @@ dpak: $(OBJS)
 	$(CC) $(LDFLAGS) -o dpak $(OBJS) $(LIBS)
 
 main.o: main.c pkg.h net.h
-client.o: client.c pkg.h mantext.h
+client.o: client.c pkg.h mantext.h net.h
 crypto.o: crypto.c net.h
 net.o: net.c net.h
 self.o: self.c net.h

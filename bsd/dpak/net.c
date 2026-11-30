@@ -333,6 +333,7 @@ static char *tc_cr, *tc_ce, *tc_left;
 static struct timeval started;
 static long last_tick;
 static int tc_cols, displayed, timed;
+static char *progress_verb;
 
 static int
 termout(c)
@@ -341,10 +342,12 @@ int c;
     return putchar(c);
 }
 
-static void
-progress_start()
+void
+pmstart(verb)
+char *verb;
 {
     char *term, *area;
+    progress_verb = verb;
     tc_cr = tc_ce = tc_left = NULL;
     tc_cols = displayed = 0;
     last_tick = -100L;
@@ -362,8 +365,8 @@ progress_start()
 }
 
 /* final: 0 = live, 1 = finished, -1 = incomplete. */
-static void
-progress_show(total, length, final)
+void
+pmshow(total, length, final)
 long total, length;
 int final;
 {
@@ -395,8 +398,8 @@ int final;
         if (eta >= 60L) sprintf(estimate,"%ldm %02lds",eta/60L,eta%60L);
         else sprintf(estimate,"%lds",eta);
     } else strcpy(estimate,"--");
-    sprintf(line,"%ld%%  %ld B received  %ld B left  %s  ETA %s%s",
-        pct,total,left,speed,estimate,final<0?" (incomplete)":"");
+    sprintf(line,"%ld%%  %ld B %s  %ld B left  %s  ETA %s%s",
+        pct,total,progress_verb,left,speed,estimate,final<0?" (incomplete)":"");
     /* Old BSD sprintf need not return a character count. */
     width = strlen(line);
     if (!final && width >= tc_cols)
@@ -453,7 +456,7 @@ int progress;
     }
     rc = -1;
     total = 0;
-    if (progress) progress_start();
+    if (progress) pmstart("received");
     for (;;) {
         n = used-pos;
         if (!n) {
@@ -478,7 +481,7 @@ int progress;
             break;
         total += n;
         if (progress && total < limit)
-            progress_show(total,limit,0);
+            pmshow(total,limit,0);
         pos = used;
     }
     close(in);
@@ -486,7 +489,7 @@ int progress;
         perror(dest);
         rc = -1;
     }
-    if (progress) progress_show(total,limit,rc || total!=limit ? -1 : 1);
+    if (progress) pmshow(total,limit,rc || total!=limit ? -1 : 1);
     if (rc)
         unlink(dest);
     return rc;

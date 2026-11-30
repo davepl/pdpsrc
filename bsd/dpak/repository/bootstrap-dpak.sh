@@ -20,6 +20,8 @@ cat > net.h <<'DPAK_SOURCE' || exit 1
 extern int dp_fetch();
 extern int dp_fetch_package(); /* Same, with progress on stdout. */
 extern int dp_sha256();  /* (path, hex): hex points to 65 bytes. */
+extern int psha256();  /* (path, hex, expected_length): progress enabled. */
+extern void pmstart(), pmshow();
 extern int dp_verify();  /* (indexpath, sigpath, trusted_modulus_path) */
 
 #endif
@@ -360,6 +362,7 @@ static char *tc_cr, *tc_ce, *tc_left;
 static struct timeval started;
 static long last_tick;
 static int tc_cols, displayed, timed;
+static char *progress_verb;
 
 static int
 termout(c)
@@ -368,10 +371,12 @@ int c;
     return putchar(c);
 }
 
-static void
-progress_start()
+void
+pmstart(verb)
+char *verb;
 {
     char *term, *area;
+    progress_verb = verb;
     tc_cr = tc_ce = tc_left = NULL;
     tc_cols = displayed = 0;
     last_tick = -100L;
@@ -389,8 +394,8 @@ progress_start()
 }
 
 /* final: 0 = live, 1 = finished, -1 = incomplete. */
-static void
-progress_show(total, length, final)
+void
+pmshow(total, length, final)
 long total, length;
 int final;
 {
@@ -422,8 +427,8 @@ int final;
         if (eta >= 60L) sprintf(estimate,"%ldm %02lds",eta/60L,eta%60L);
         else sprintf(estimate,"%lds",eta);
     } else strcpy(estimate,"--");
-    sprintf(line,"%ld%%  %ld B received  %ld B left  %s  ETA %s%s",
-        pct,total,left,speed,estimate,final<0?" (incomplete)":"");
+    sprintf(line,"%ld%%  %ld B %s  %ld B left  %s  ETA %s%s",
+        pct,total,progress_verb,left,speed,estimate,final<0?" (incomplete)":"");
     /* Old BSD sprintf need not return a character count. */
     width = strlen(line);
     if (!final && width >= tc_cols)
@@ -480,7 +485,7 @@ int progress;
     }
     rc = -1;
     total = 0;
-    if (progress) progress_start();
+    if (progress) pmstart("received");
     for (;;) {
         n = used-pos;
         if (!n) {
@@ -505,7 +510,7 @@ int progress;
             break;
         total += n;
         if (progress && total < limit)
-            progress_show(total,limit,0);
+            pmshow(total,limit,0);
         pos = used;
     }
     close(in);
@@ -513,7 +518,7 @@ int progress;
         perror(dest);
         rc = -1;
     }
-    if (progress) progress_show(total,limit,rc || total!=limit ? -1 : 1);
+    if (progress) pmshow(total,limit,rc || total!=limit ? -1 : 1);
     if (rc)
         unlink(dest);
     return rc;
@@ -641,9 +646,10 @@ word32 x;
 }
 
 static int
-digest(path, out)
+digest(path, out, length)
 char *path;
 byte *out;
+long length;
 {
   FILE *fp;
   byte buf[64];
@@ -651,14 +657,18 @@ byte *out;
   int i,n;
   /* File size on 2.11BSD fits in a positive signed 32-bit off_t. */
   count=0;
+  if (length) pmstart("hashed");
   fp=fopen(path,"r");
   if (!fp) return -1;
   for (i=0;i<8;i++) st[i]=initial[i];
   while ((n=fread((char *)buf,1,64,fp))==64) {
     block(st,buf);
     count+=64;
+    if (length && (count & 2047L)==0 && count < length)
+      pmshow((long)count,length,0);
   }
   if (ferror(fp)) {
+    if (length) pmshow(count > length ? length : (long)count,length,-1);
     fclose(fp);
     return -1;
   }
@@ -675,6 +685,24 @@ byte *out;
   bigend(buf+60,sl(count,3));
   block(st,buf);
   for (i=0;i<8;i++) bigend(out+4*i,st[i]);
+  if (length) pmshow(count > length ? length : (long)count,length,count==length?1:-1);
+  return length && count != length ? -1 : 0;
+}
+
+int
+psha256(path,hex,length)
+char *path,*hex;
+long length;
+{
+  static char digits[]="0123456789abcdef";
+  byte raw[32];
+  int i;
+  if (digest(path,raw,length)<0) return -1;
+  for (i=0;i<32;i++) {
+    *hex++=digits[raw[i]>>4];
+    *hex++=digits[raw[i]&15];
+  }
+  *hex=0;
   return 0;
 }
 
@@ -682,16 +710,7 @@ int
 dp_sha256(path,hex)
 char *path,*hex;
 {
-  static char digits[]="0123456789abcdef";
-  byte raw[32];
-  int i;
-  if (digest(path,raw)<0) return -1;
-  for (i=0;i<32;i++) {
-    *hex++=digits[raw[i]>>4];
-    *hex++=digits[raw[i]&15];
-  }
-  *hex=0;
-  return 0;
+  return psha256(path,hex,0L);
 }
 
 /* Montgomery multiplication in radix 65536. Each inner sum fits in
@@ -864,7 +883,7 @@ char *indexpath,*sigpath,*keypath;
   byte hash[32],expected,actual;
   int i,k;
   if (readnum(keypath,mod,1)<0 || readnum(sigpath,sig,0)<0 ||
-      digest(indexpath,hash)<0) return -1;
+      digest(indexpath,hash,0L)<0) return -1;
   if (!(mod[127]&0x8000) || !(mod[0]&1) || compare(sig,mod)>=0)
     goto invalid;
   power();
@@ -900,9 +919,9 @@ char **argv;
     char actual[65];
     char *file = "bootstrap.tar";
     if (argc != 2) return 1;
-    if (dp_fetch(argv[1], file, file, 59392L)) return 1;
+    if (dp_fetch(argv[1], file, file, 60416L)) return 1;
     if (dp_sha256(file, actual) ||
-        strcmp(actual, "4d9c4a56a78166d66b9cf5712c5c119d0646640dbe0ea34fd519387e4850e76a")) {
+        strcmp(actual, "e84eda64ceba49721785cb94535051d95be737970c9e57f70c720c1fce468b3e")) {
         fprintf(stderr, "dpak: bootstrap SHA-256 mismatch; installation stopped.\n");
         return 1;
     }

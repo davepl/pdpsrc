@@ -86,7 +86,8 @@ with tempfile.TemporaryDirectory() as scratch:
             finally:
                 os.close(fd)
             assert proc.wait(timeout=5) == 0, proc.stderr.read()
-        assert out.count(b'\n') == 3, out
+        assert out.count(b'\n') == 9, out
+        assert b'B hashed' in out and b'B staged' in out and b'Committing ' in out, out
         assert b'\r' in out and re.search(rb'ETA \d+s', out), out
         assert str(length).encode() + b' B received  0 B left' in out, out
 
@@ -99,8 +100,8 @@ with tempfile.TemporaryDirectory() as scratch:
             return subprocess.run([client,*args], env=env, text=True, capture_output=True)
         assert dp('remove',name).returncode == 0
         no_tty = dp('install',name)
-        assert no_tty.returncode == 0 and len(no_tty.stdout.splitlines()) == 3, no_tty
-        assert '100%' in no_tty.stdout and '\x1b' not in no_tty.stdout
+        assert no_tty.returncode == 0 and len(no_tty.stdout.splitlines()) == 9, no_tty
+        assert no_tty.stdout.count('100%') == 3 and '\x1b' not in no_tty.stdout
         assert dp('remove',name).returncode == 0
         httpd.truncate = True
         failed = dp('install',name)

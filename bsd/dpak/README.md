@@ -38,7 +38,7 @@ chmod 755 dpak.new
 
 The executable also runs from another directory as `./dpak`. If an older copy is already installed in `/usr/bin`, invoke the new one by its full path or replace the existing copy there. Package files still install under `/usr/local`. The normal shell PATH setup is below.
 
-The standalone binary in release 1.4 is 51,672 bytes. Its SHA-256 is `9657afb73d99cc3b59787dbe0687ed72b33295d4ecfa6fd73970a340c8b76988`. On a Mac, use `shasum -a 256 dpak` before transferring it.
+The standalone binary in release 1.5 is 52,694 bytes. Its SHA-256 is `2366f8760d7c60b92ad05dc8d3b9443e2617c907c49a3582d86a8e9691202244`. On a Mac, use `shasum -a 256 dpak` before transferring it.
 
 The initial executable is the trust anchor. Use a trusted LAN for plain FTP, or download the GitHub binary over HTTPS on a modern machine and transfer it to the PDP in binary mode. Once running, dpak authenticates the catalog and checks each downloaded package. An altered bootstrap executable could skip those checks.
 
@@ -147,6 +147,9 @@ To move from 1.1 to 1.2, run `dpak upgrade` once. From 1.2 onward, `dpak update`
 From dpak 1.4, package downloads show percent complete, bytes received and remaining, average
 transfer rate, and ETA. On a supported terminal, termcap redraws the same line.
 When redirected (or without usable termcap), only the final summary is printed.
+From 1.5, archive verification and staging each have their own progress line. Verification
+reads and hashes the signed archive; staging copies files and calculates their
+receipt CRCs before dpak checks destinations and commits the transaction.
 Catalog and signature refreshes are quiet.
 
 ## Choose a mirror

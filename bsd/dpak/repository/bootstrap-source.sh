@@ -22,7 +22,7 @@ dpak: $(OBJS)
 	$(CC) $(LDFLAGS) -o dpak $(OBJS) $(LIBS)
 
 main.o: main.c pkg.h net.h
-client.o: client.c pkg.h mantext.h
+client.o: client.c pkg.h mantext.h net.h
 crypto.o: crypto.c net.h
 net.o: net.c net.h
 self.o: self.c net.h
@@ -46,7 +46,7 @@ cat >main.c <<'DPAK_SOURCE_END' || exit 1
 #include "net.h"
 
 #ifndef DPAK_VERSION
-#define DPAK_VERSION "1.4"
+#define DPAK_VERSION "1.5"
 #endif
 extern int selfup();
 
@@ -382,9 +382,13 @@ static int execute()
         printf("Fetching %s %s (%ld bytes)\n", name,col[1],bytes);
         fflush(stdout);
         if (dp_fetch_package(base,col[2],archive,bytes) || stat(archive,&st) ||
-            st.st_size != bytes || dp_sha256(archive,hash) || strcmp(col[4],hash))
-            return trouble("archive download or digest check failed",name);
-        if (pkg_install(name,col[1],archive,col[5])) return -1;
+            st.st_size != bytes)
+            return trouble("archive download or size check failed",name);
+        printf("Verifying %s (SHA-256)\n",name);
+        fflush(stdout);
+        if (psha256(archive,hash,bytes) || strcmp(col[4],hash))
+            return trouble("archive digest check failed",name);
+        if (pkg_install(name,col[1],archive,col[5],bytes)) return -1;
         printf("Installed %s %s\n",name,col[1]);
     }
     return ferror(plan) ? -1 : 0;
@@ -509,6 +513,7 @@ cat >client.c <<'DPAK_SOURCE_END' || exit 1
 #include <errno.h>
 #include <grp.h>
 #include "pkg.h"
+#include "net.h"
 
 #define PATHSZ 256
 #define NAM 64
@@ -933,22 +938,26 @@ int n;
 }
 
 static int
-unpack(name,archive,receipt)
+unpack(name,archive,receipt,length)
 char *name,*archive;
 FILE *receipt;
+long length;
 {
     int fd,n,rc,i,count,in;
     unsigned long sum;
     char rel[MAXREL+1],dst[PATHSZ];
     FILE *tar;
-    long size,mode,left;
+    long size,mode,left,done;
     unsigned long crc;
     tar = fopen(archive,"r");
     if (!tar) return syserr(archive);
     rc = -1;
     count = 0;
     fd = -1;
+    done = 0L;
+    pmstart("staged");
     while (fread((char *)block,1,512,tar) == 512) {
+        done += 512L;
         if (!block[0]) {
             for (i=0;i<512;i++) if (block[i]) goto bad;
             if (fread((char *)block,1,512,tar) != 512) goto bad;
@@ -983,6 +992,8 @@ FILE *receipt;
             crc = updatecrc(crc,block,n);
             if (write(fd,(char *)block,n) != n) { syserr(dst); goto out; }
             left -= n;
+            done += 512L;
+            if (done < length && (done & 2047L)==0) pmshow(done,length,0);
         }
         if (mode == 02755) {
             struct group *group = getgrnam("kmem");
@@ -1006,6 +1017,8 @@ bad:
 out:
     if (fd >= 0) close(fd);
     fclose(tar);
+    /* Valid V7 archives can contain padding after the two end records. */
+    pmshow(rc ? (done>length?length:done) : length,length,rc?-1:1);
     return rc;
 }
 
@@ -1248,8 +1261,9 @@ int removing;
 }
 
 static int
-transact(name,version,archive,deps)
+transact(name,version,archive,deps,length)
 char *name,*version,*archive,*deps;
+long length;
 {
     FILE *fp;
     char rec[PATHSZ],prev[PATHSZ],next[PATHSZ],flag[PATHSZ],temp[PATHSZ];
@@ -1272,6 +1286,7 @@ char *name,*version,*archive,*deps;
     sprintf(flag,"%s/active",txn);
     sprintf(temp,"%s/prepared",txn);
     if (was) {
+        if (installing) { printf("Checking installed %s\n",name); fflush(stdout); }
         if (link(rec,prev) < 0) { syserr(prev); goto failed; }
         if (walkrec(prev,BACKUP) < 0) goto failed;
     }
@@ -1279,12 +1294,16 @@ char *name,*version,*archive,*deps;
         fp = fopen(next,"w");
         if (!fp) { syserr(next); goto failed; }
         fprintf(fp,"%s\n%s\n",version,*deps ? deps : "-");
-        rc = unpack(name,archive,fp);
+        printf("Installing %s: staging files and computing CRCs\n",name);
+        fflush(stdout);
+        rc = unpack(name,archive,fp,length);
         closed = fclose(fp);
         if (rc < 0) goto failed;
         if (closed < 0 || chmod(next,0644) < 0 || link(next,commit) < 0) {
             syserr(next); goto failed;
         }
+        printf("Checking destinations for %s\n",name);
+        fflush(stdout);
         if (others(name,0) < 0 || walkrec(next,CHECKNEW) < 0) goto failed;
     }
     fp = fopen(temp,"w");
@@ -1293,6 +1312,7 @@ char *name,*version,*archive,*deps;
     if (fclose(fp) < 0 || rename(temp,flag) < 0) {
         syserr(temp); goto failed;
     }
+    if (installing) { printf("Committing %s\n",name); fflush(stdout); }
     if (was && walkrec(prev,DELETEOLD) < 0) goto failed;
     if (installing) {
         if (walkrec(next,LINKNEW) < 0) goto failed;
@@ -1306,17 +1326,18 @@ failed:
 }
 
 int
-pkg_install(n,v,a,d)
+pkg_install(n,v,a,d,length)
 char *n,*v,*a,*d;
+long length;
 {
-    return transact(n,v,a,d);
+    return transact(n,v,a,d,length);
 }
 
 int
 pkg_remove(n)
 char *n;
 {
-    return transact(n,(char *)0,(char *)0,(char *)0);
+    return transact(n,(char *)0,(char *)0,(char *)0,0L);
 }
 DPAK_SOURCE_END
 cat >self.c <<'DPAK_SOURCE_END' || exit 1
@@ -1401,8 +1422,12 @@ long len;
     rc=-1;
     printf("Fetching dpak %s (%ld bytes)\n",version,len);
     fflush(stdout);
-    if (dp_fetch_package(base,file,tmp,len) || stat(tmp,&st) || st.st_size!=len ||
-        dp_sha256(tmp,hash) || strcmp(sum,hash)) {
+    if (dp_fetch_package(base,file,tmp,len) || stat(tmp,&st) || st.st_size!=len) {
+        fputs("dpak: client download or size check failed\n",stderr); goto out;
+    }
+    puts("Verifying dpak (SHA-256)");
+    fflush(stdout);
+    if (psha256(tmp,hash,len) || strcmp(sum,hash)) {
         fputs("dpak: client download or digest check failed\n",stderr); goto out;
     }
     fd=open(tmp,O_RDWR);
@@ -1901,6 +1926,7 @@ static char *tc_cr, *tc_ce, *tc_left;
 static struct timeval started;
 static long last_tick;
 static int tc_cols, displayed, timed;
+static char *progress_verb;
 
 static int
 termout(c)
@@ -1909,10 +1935,12 @@ int c;
     return putchar(c);
 }
 
-static void
-progress_start()
+void
+pmstart(verb)
+char *verb;
 {
     char *term, *area;
+    progress_verb = verb;
     tc_cr = tc_ce = tc_left = NULL;
     tc_cols = displayed = 0;
     last_tick = -100L;
@@ -1930,8 +1958,8 @@ progress_start()
 }
 
 /* final: 0 = live, 1 = finished, -1 = incomplete. */
-static void
-progress_show(total, length, final)
+void
+pmshow(total, length, final)
 long total, length;
 int final;
 {
@@ -1963,8 +1991,8 @@ int final;
         if (eta >= 60L) sprintf(estimate,"%ldm %02lds",eta/60L,eta%60L);
         else sprintf(estimate,"%lds",eta);
     } else strcpy(estimate,"--");
-    sprintf(line,"%ld%%  %ld B received  %ld B left  %s  ETA %s%s",
-        pct,total,left,speed,estimate,final<0?" (incomplete)":"");
+    sprintf(line,"%ld%%  %ld B %s  %ld B left  %s  ETA %s%s",
+        pct,total,progress_verb,left,speed,estimate,final<0?" (incomplete)":"");
     /* Old BSD sprintf need not return a character count. */
     width = strlen(line);
     if (!final && width >= tc_cols)
@@ -2021,7 +2049,7 @@ int progress;
     }
     rc = -1;
     total = 0;
-    if (progress) progress_start();
+    if (progress) pmstart("received");
     for (;;) {
         n = used-pos;
         if (!n) {
@@ -2046,7 +2074,7 @@ int progress;
             break;
         total += n;
         if (progress && total < limit)
-            progress_show(total,limit,0);
+            pmshow(total,limit,0);
         pos = used;
     }
     close(in);
@@ -2054,7 +2082,7 @@ int progress;
         perror(dest);
         rc = -1;
     }
-    if (progress) progress_show(total,limit,rc || total!=limit ? -1 : 1);
+    if (progress) pmshow(total,limit,rc || total!=limit ? -1 : 1);
     if (rc)
         unlink(dest);
     return rc;
@@ -2182,9 +2210,10 @@ word32 x;
 }
 
 static int
-digest(path, out)
+digest(path, out, length)
 char *path;
 byte *out;
+long length;
 {
   FILE *fp;
   byte buf[64];
@@ -2192,14 +2221,18 @@ byte *out;
   int i,n;
   /* File size on 2.11BSD fits in a positive signed 32-bit off_t. */
   count=0;
+  if (length) pmstart("hashed");
   fp=fopen(path,"r");
   if (!fp) return -1;
   for (i=0;i<8;i++) st[i]=initial[i];
   while ((n=fread((char *)buf,1,64,fp))==64) {
     block(st,buf);
     count+=64;
+    if (length && (count & 2047L)==0 && count < length)
+      pmshow((long)count,length,0);
   }
   if (ferror(fp)) {
+    if (length) pmshow(count > length ? length : (long)count,length,-1);
     fclose(fp);
     return -1;
   }
@@ -2216,6 +2249,24 @@ byte *out;
   bigend(buf+60,sl(count,3));
   block(st,buf);
   for (i=0;i<8;i++) bigend(out+4*i,st[i]);
+  if (length) pmshow(count > length ? length : (long)count,length,count==length?1:-1);
+  return length && count != length ? -1 : 0;
+}
+
+int
+psha256(path,hex,length)
+char *path,*hex;
+long length;
+{
+  static char digits[]="0123456789abcdef";
+  byte raw[32];
+  int i;
+  if (digest(path,raw,length)<0) return -1;
+  for (i=0;i<32;i++) {
+    *hex++=digits[raw[i]>>4];
+    *hex++=digits[raw[i]&15];
+  }
+  *hex=0;
   return 0;
 }
 
@@ -2223,16 +2274,7 @@ int
 dp_sha256(path,hex)
 char *path,*hex;
 {
-  static char digits[]="0123456789abcdef";
-  byte raw[32];
-  int i;
-  if (digest(path,raw)<0) return -1;
-  for (i=0;i<32;i++) {
-    *hex++=digits[raw[i]>>4];
-    *hex++=digits[raw[i]&15];
-  }
-  *hex=0;
-  return 0;
+  return psha256(path,hex,0L);
 }
 
 /* Montgomery multiplication in radix 65536. Each inner sum fits in
@@ -2405,7 +2447,7 @@ char *indexpath,*sigpath,*keypath;
   byte hash[32],expected,actual;
   int i,k;
   if (readnum(keypath,mod,1)<0 || readnum(sigpath,sig,0)<0 ||
-      digest(indexpath,hash)<0) return -1;
+      digest(indexpath,hash,0L)<0) return -1;
   if (!(mod[127]&0x8000) || !(mod[0]&1) || compare(sig,mod)>=0)
     goto invalid;
   power();
@@ -2436,6 +2478,8 @@ cat >net.h <<'DPAK_SOURCE_END' || exit 1
 extern int dp_fetch();
 extern int dp_fetch_package(); /* Same, with progress on stdout. */
 extern int dp_sha256();  /* (path, hex): hex points to 65 bytes. */
+extern int psha256();  /* (path, hex, expected_length): progress enabled. */
+extern void pmstart(), pmshow();
 extern int dp_verify();  /* (indexpath, sigpath, trusted_modulus_path) */
 
 #endif

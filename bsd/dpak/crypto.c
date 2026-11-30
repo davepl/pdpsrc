@@ -102,9 +102,10 @@ word32 x;
 }
 
 static int
-digest(path, out)
+digest(path, out, length)
 char *path;
 byte *out;
+long length;
 {
   FILE *fp;
   byte buf[64];
@@ -112,14 +113,18 @@ byte *out;
   int i,n;
   /* File size on 2.11BSD fits in a positive signed 32-bit off_t. */
   count=0;
+  if (length) pmstart("hashed");
   fp=fopen(path,"r");
   if (!fp) return -1;
   for (i=0;i<8;i++) st[i]=initial[i];
   while ((n=fread((char *)buf,1,64,fp))==64) {
     block(st,buf);
     count+=64;
+    if (length && (count & 2047L)==0 && count < length)
+      pmshow((long)count,length,0);
   }
   if (ferror(fp)) {
+    if (length) pmshow(count > length ? length : (long)count,length,-1);
     fclose(fp);
     return -1;
   }
@@ -136,6 +141,24 @@ byte *out;
   bigend(buf+60,sl(count,3));
   block(st,buf);
   for (i=0;i<8;i++) bigend(out+4*i,st[i]);
+  if (length) pmshow(count > length ? length : (long)count,length,count==length?1:-1);
+  return length && count != length ? -1 : 0;
+}
+
+int
+psha256(path,hex,length)
+char *path,*hex;
+long length;
+{
+  static char digits[]="0123456789abcdef";
+  byte raw[32];
+  int i;
+  if (digest(path,raw,length)<0) return -1;
+  for (i=0;i<32;i++) {
+    *hex++=digits[raw[i]>>4];
+    *hex++=digits[raw[i]&15];
+  }
+  *hex=0;
   return 0;
 }
 
@@ -143,16 +166,7 @@ int
 dp_sha256(path,hex)
 char *path,*hex;
 {
-  static char digits[]="0123456789abcdef";
-  byte raw[32];
-  int i;
-  if (digest(path,raw)<0) return -1;
-  for (i=0;i<32;i++) {
-    *hex++=digits[raw[i]>>4];
-    *hex++=digits[raw[i]&15];
-  }
-  *hex=0;
-  return 0;
+  return psha256(path,hex,0L);
 }
 
 /* Montgomery multiplication in radix 65536. Each inner sum fits in
@@ -325,7 +339,7 @@ char *indexpath,*sigpath,*keypath;
   byte hash[32],expected,actual;
   int i,k;
   if (readnum(keypath,mod,1)<0 || readnum(sigpath,sig,0)<0 ||
-      digest(indexpath,hash)<0) return -1;
+      digest(indexpath,hash,0L)<0) return -1;
   if (!(mod[127]&0x8000) || !(mod[0]&1) || compare(sig,mod)>=0)
     goto invalid;
   power();

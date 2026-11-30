@@ -12,7 +12,7 @@
 #include "net.h"
 
 #ifndef DPAK_VERSION
-#define DPAK_VERSION "1.4"
+#define DPAK_VERSION "1.5"
 #endif
 extern int selfup();
 
@@ -348,9 +348,13 @@ static int execute()
         printf("Fetching %s %s (%ld bytes)\n", name,col[1],bytes);
         fflush(stdout);
         if (dp_fetch_package(base,col[2],archive,bytes) || stat(archive,&st) ||
-            st.st_size != bytes || dp_sha256(archive,hash) || strcmp(col[4],hash))
-            return trouble("archive download or digest check failed",name);
-        if (pkg_install(name,col[1],archive,col[5])) return -1;
+            st.st_size != bytes)
+            return trouble("archive download or size check failed",name);
+        printf("Verifying %s (SHA-256)\n",name);
+        fflush(stdout);
+        if (psha256(archive,hash,bytes) || strcmp(col[4],hash))
+            return trouble("archive digest check failed",name);
+        if (pkg_install(name,col[1],archive,col[5],bytes)) return -1;
         printf("Installed %s %s\n",name,col[1]);
     }
     return ferror(plan) ? -1 : 0;

@@ -79,8 +79,12 @@ long len;
     rc=-1;
     printf("Fetching dpak %s (%ld bytes)\n",version,len);
     fflush(stdout);
-    if (dp_fetch_package(base,file,tmp,len) || stat(tmp,&st) || st.st_size!=len ||
-        dp_sha256(tmp,hash) || strcmp(sum,hash)) {
+    if (dp_fetch_package(base,file,tmp,len) || stat(tmp,&st) || st.st_size!=len) {
+        fputs("dpak: client download or size check failed\n",stderr); goto out;
+    }
+    puts("Verifying dpak (SHA-256)");
+    fflush(stdout);
+    if (psha256(tmp,hash,len) || strcmp(sum,hash)) {
         fputs("dpak: client download or digest check failed\n",stderr); goto out;
     }
     fd=open(tmp,O_RDWR);

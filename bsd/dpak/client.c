@@ -20,6 +20,7 @@
 #include <errno.h>
 #include <grp.h>
 #include "pkg.h"
+#include "net.h"
 
 #define PATHSZ 256
 #define NAM 64
@@ -444,22 +445,26 @@ int n;
 }
 
 static int
-unpack(name,archive,receipt)
+unpack(name,archive,receipt,length)
 char *name,*archive;
 FILE *receipt;
+long length;
 {
     int fd,n,rc,i,count,in;
     unsigned long sum;
     char rel[MAXREL+1],dst[PATHSZ];
     FILE *tar;
-    long size,mode,left;
+    long size,mode,left,done;
     unsigned long crc;
     tar = fopen(archive,"r");
     if (!tar) return syserr(archive);
     rc = -1;
     count = 0;
     fd = -1;
+    done = 0L;
+    pmstart("staged");
     while (fread((char *)block,1,512,tar) == 512) {
+        done += 512L;
         if (!block[0]) {
             for (i=0;i<512;i++) if (block[i]) goto bad;
             if (fread((char *)block,1,512,tar) != 512) goto bad;
@@ -494,6 +499,8 @@ FILE *receipt;
             crc = updatecrc(crc,block,n);
             if (write(fd,(char *)block,n) != n) { syserr(dst); goto out; }
             left -= n;
+            done += 512L;
+            if (done < length && (done & 2047L)==0) pmshow(done,length,0);
         }
         if (mode == 02755) {
             struct group *group = getgrnam("kmem");
@@ -517,6 +524,8 @@ bad:
 out:
     if (fd >= 0) close(fd);
     fclose(tar);
+    /* Valid V7 archives can contain padding after the two end records. */
+    pmshow(rc ? (done>length?length:done) : length,length,rc?-1:1);
     return rc;
 }
 
@@ -759,8 +768,9 @@ int removing;
 }
 
 static int
-transact(name,version,archive,deps)
+transact(name,version,archive,deps,length)
 char *name,*version,*archive,*deps;
+long length;
 {
     FILE *fp;
     char rec[PATHSZ],prev[PATHSZ],next[PATHSZ],flag[PATHSZ],temp[PATHSZ];
@@ -783,6 +793,7 @@ char *name,*version,*archive,*deps;
     sprintf(flag,"%s/active",txn);
     sprintf(temp,"%s/prepared",txn);
     if (was) {
+        if (installing) { printf("Checking installed %s\n",name); fflush(stdout); }
         if (link(rec,prev) < 0) { syserr(prev); goto failed; }
         if (walkrec(prev,BACKUP) < 0) goto failed;
     }
@@ -790,12 +801,16 @@ char *name,*version,*archive,*deps;
         fp = fopen(next,"w");
         if (!fp) { syserr(next); goto failed; }
         fprintf(fp,"%s\n%s\n",version,*deps ? deps : "-");
-        rc = unpack(name,archive,fp);
+        printf("Installing %s: staging files and computing CRCs\n",name);
+        fflush(stdout);
+        rc = unpack(name,archive,fp,length);
         closed = fclose(fp);
         if (rc < 0) goto failed;
         if (closed < 0 || chmod(next,0644) < 0 || link(next,commit) < 0) {
             syserr(next); goto failed;
         }
+        printf("Checking destinations for %s\n",name);
+        fflush(stdout);
         if (others(name,0) < 0 || walkrec(next,CHECKNEW) < 0) goto failed;
     }
     fp = fopen(temp,"w");
@@ -804,6 +819,7 @@ char *name,*version,*archive,*deps;
     if (fclose(fp) < 0 || rename(temp,flag) < 0) {
         syserr(temp); goto failed;
     }
+    if (installing) { printf("Committing %s\n",name); fflush(stdout); }
     if (was && walkrec(prev,DELETEOLD) < 0) goto failed;
     if (installing) {
         if (walkrec(next,LINKNEW) < 0) goto failed;
@@ -817,15 +833,16 @@ failed:
 }
 
 int
-pkg_install(n,v,a,d)
+pkg_install(n,v,a,d,length)
 char *n,*v,*a,*d;
+long length;
 {
-    return transact(n,v,a,d);
+    return transact(n,v,a,d,length);
 }
 
 int
 pkg_remove(n)
 char *n;
 {
-    return transact(n,(char *)0,(char *)0,(char *)0);
+    return transact(n,(char *)0,(char *)0,(char *)0,0L);
 }
