@@ -176,9 +176,11 @@ On the release host, copy the native build products back into their project subd
 
 ```sh
 python3 tools/publish-ports.py --build /path/to/native/bsd --repo /path/to/staging \
-    --key /private/path/repository.pem dry ksh links nfsd novi sudo matrix matrix2 wget vmsieve top sieve segsieve rzsz pdpfetch smbd tmux
+    --key /private/path/repository.pem dry ksh links nfsd novi sudo matrix matrix2 wget vmsieve tmog sieve segsieve rzsz pdpfetch smbd tmux
 python3 tools/deploy-caddy.py /path/to/staging
 ```
+
+The process monitor's source is now `bsd/tmog` and it is packaged as `tmog`. The catalog's `top` 1.0 was published before the rename and stays until a release replaces it; installing `tmog` needs a client built with `bin/tmog` in its list of set-group-ID programs, which means one newer than dpak 1.6.
 
 The command packages include roff and preformatted manual pages. The Links source download is a companion archive named `links-1.0.12-src.tar`. Extract it, then unpack the enclosed `links-source.tar.gz` on a modern host.
 

@@ -53,7 +53,7 @@ def make_tar(root, output, package=None):
             mode = 0o755 if info.st_mode & 0o111 else 0o644
             if (package, name) == ("sudo", b"bin/sudo"):
                 mode = 0o4755
-            elif (package, name) == ("top", b"bin/top"):
+            elif (package, name) == ("tmog", b"bin/tmog"):
                 mode = 0o2755
             header = bytearray(512)
             header[:len(name)] = name

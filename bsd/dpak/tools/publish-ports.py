@@ -24,7 +24,7 @@ ports = {
     "matrix2": ("1.0", "Matrix rain using the terminal's standard characters"),
     "wget": ("1.0", "Fetch an HTTP response, including headers, to stdout"),
     "vmsieve": ("1.0", "Prime sieve using virtual-memory backing"),
-    "top": ("1.0", "Interactive CPU, memory and process monitor"),
+    "tmog": ("1.0", "Interactive CPU, memory and process monitor"),
     "sieve": ("1.0", "In-memory prime sieve benchmark"),
     "segsieve": ("1.0", "Segmented prime sieve benchmark"),
     "rzsz": ("3.48", "Send and receive files using ZMODEM"),

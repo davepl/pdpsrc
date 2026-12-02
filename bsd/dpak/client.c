@@ -248,7 +248,10 @@ unsigned long *value;
     return 0;
 }
 
-/* Elevated modes are reserved for these two package entry points. */
+/*
+ * Elevated modes are reserved for these package entry points: sudo, and
+ * the process monitor under its name tmog and its earlier name top.
+ */
 static int
 validmode(path, mode)
 char *path;
@@ -256,7 +259,7 @@ long mode;
 {
     return mode == 0644 || mode == 0755 ||
         (mode == 04755 && !strcmp(path,"bin/sudo")) ||
-        (mode == 02755 && !strcmp(path,"bin/top"));
+        (mode == 02755 && (!strcmp(path,"bin/tmog") || !strcmp(path,"bin/top")));
 }
 
 static int
