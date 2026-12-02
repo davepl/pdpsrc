@@ -62,6 +62,13 @@ Generated executables are ignored by Git so a checkout
 cannot accidentally use Mac binaries on the PDP. Keep source files synchronized
 between machines; compile the executables on their destination machine.
 
+From the repository root on the Mac, `./pdpsync` copies this `bsd` tree to
+the PDPs through their NFS mounts: the working tree as it stands, committed
+or not, leaving out everything Git ignores. It sends only what changed,
+keeps a copy of any PDP-side version it replaces, and never touches files
+it did not send, such as programs built on the PDP. `./pdpsync -n` shows
+what it would do, and `./pdpsync --help` describes the rest.
+
 After building, install the finished programs as root:
 
 ```
