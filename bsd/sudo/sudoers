@@ -1,0 +1,32 @@
+# /etc/sudoers - who may run what as whom.  See sudoers(5).
+#
+# Edit this file with visudo(8): it locks the file and refuses to install
+# a version with errors.  The file must be owned by root, mode 0440.
+# sudo uses a file only if it parses whole; one bad line disables it all.
+
+# Commands are found on, and run with, this search path.
+Defaults	secure_path="/bin:/sbin:/usr/bin:/usr/sbin:/usr/ucb:/usr/new:/usr/local/bin"
+
+# Minutes a password stays good on one terminal.  0 asks every time.
+Defaults	timestamp_timeout=5
+
+# Keep a second record of every command, besides syslog (facility auth).
+#Defaults	logfile=/usr/adm/sudo.log
+
+# Variables passed to commands besides TERM, PATH, HOME, SHELL and USER.
+#Defaults	env_keep += "EDITOR PAGER"
+
+# Aliases: names in capitals standing for lists.
+#User_Alias	OPERATORS = dave, nikki
+#Cmnd_Alias	HALT = /sbin/shutdown, /sbin/reboot, /sbin/halt, /sbin/fastboot
+
+# user	host = (run as) commands
+root	ALL = (ALL) ALL
+
+# Members of group wheel may run anything after giving their own password.
+%wheel	ALL = (ALL) ALL
+
+# Examples:
+#OPERATORS	ALL = HALT, /sbin/dump, /sbin/restore
+#dave		ALL = (ALL) NOPASSWD: ALL
+#%staff		ALL = (daemon) /usr/sbin/lpc

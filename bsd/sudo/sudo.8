@@ -1,0 +1,335 @@
+.\" sudo.8 - written with the -man macros that 2.11BSD's nroff has.
+.TH SUDO 8 "December 2, 2026"
+.UC 2
+.SH NAME
+sudo \- run a command as another user
+.SH SYNOPSIS
+.B sudo
+.B \-h
+|
+.B \-K
+|
+.B \-k
+|
+.B \-V
+.br
+.B sudo \-v
+[
+.B \-knS
+] [
+.B \-p
+.I prompt
+]
+.br
+.B sudo \-l
+[
+.B \-knS
+] [
+.B \-p
+.I prompt
+]
+.br
+.B sudo
+[
+.B \-HknS
+] [
+.B \-p
+.I prompt
+] [
+.B \-u
+.I user
+]
+.I command
+[
+.I argument ...
+]
+.br
+.B sudo
+.B \-s
+|
+.B \-i
+[
+.B \-knS
+] [
+.B \-p
+.I prompt
+] [
+.B \-u
+.I user
+] [
+.I command
+]
+.SH DESCRIPTION
+.I Sudo
+lets a permitted user run a command as the super-user or as another user.
+What is permitted is written in the policy file
+.IR /etc/sudoers ,
+described in
+.IR sudoers (5).
+.PP
+Unlike
+.IR su (1),
+.I sudo
+asks for the invoking user's own password, not the target's, so the root
+password need not be shared; it runs one command, not a shell; it can be
+limited to particular commands; and it logs every command it runs and
+every request it refuses.
+.PP
+After the password is given correctly
+.I sudo
+records a timestamp, and for the next five minutes on the same terminal
+it does not ask again.
+Each use within that time renews it.
+.PP
+The command is found on the policy's
+.I secure_path
+and runs with the real and effective user and group IDs of the target
+user, that user's group list, and a new, small environment (see
+ENVIRONMENT).
+Descriptors other than standard input, output and error are closed.
+.I Sudo
+then runs the command in its own place, so the command's exit status is
+.IR sudo 's.
+.SH OPTIONS
+.TP
+.BI \-u " user"
+Run the command as
+.I user
+instead of root.
+.I User
+is a login name, or a user ID written
+.BI # uid.
+.TP
+.B \-s
+Run a shell: the one named by the SHELL variable, or else the invoking
+user's login shell.
+A command given with
+.B \-s
+is passed to the shell with
+.BR \-c .
+The policy must allow the shell itself.
+.TP
+.B \-i
+Run the target user's login shell as a login shell, starting in that
+user's home directory.
+A command is passed to it with
+.BR \-c .
+.TP
+.B \-l
+List the commands the invoking user may run on this host.
+.TP
+.B \-v
+Validate: check the password if the policy calls for it and renew the
+timestamp, without running anything.
+.TP
+.B \-k
+Without a command, forget the timestamp for this terminal, so that the
+next
+.I sudo
+asks for the password.
+No password is needed.
+With a command, ignore the timestamp for this run only and leave it
+unchanged.
+.TP
+.B \-K
+Remove all of the invoking user's timestamps.
+.TP
+.B \-n
+Never prompt.
+If a password would be needed,
+.I sudo
+prints an error and exits.
+.TP
+.B \-S
+Read the password from the standard input instead of the terminal.
+.TP
+.BI \-p " prompt"
+Use
+.I prompt
+when asking for the password.
+In it
+.B %u
+is the invoking user,
+.B %U
+the target user,
+.B %p
+the user whose password is wanted,
+.B %h
+and
+.B %H
+the short and full host name, and
+.B %%
+a percent sign.
+.TP
+.B \-H
+Accepted for compatibility.
+HOME is always set to the target user's home directory.
+.TP
+.B \-V
+Print the version.
+.TP
+.B \-h
+Print a summary of the options.
+.PP
+.B \-\^\-
+ends the options.
+The first argument that is not an option begins the command.
+.SH AUTHENTICATION
+.I Sudo
+asks for a password unless the invoking user is root, the target user is
+the invoking user, the matching policy entry has the
+.B NOPASSWD
+tag, or a timestamp is still good.
+The password is read from the controlling terminal with echo turned off.
+Three tries are allowed; the prompt times out after five minutes.
+.PP
+An account with an empty password field cannot authenticate to
+.IR sudo .
+Give it a password, or give it a
+.B NOPASSWD
+entry.
+.PP
+The password is asked for before a request is refused, so that someone
+at an unattended terminal learns nothing about the policy.
+.PP
+Timestamps are kept in
+.IR /var/run/sudo ,
+one for each user and terminal.
+The terminal is the process's controlling terminal as the kernel records
+it, not whatever the standard descriptors point at.
+A timestamp is ignored if it is older than the timeout, dated in the
+future, written before the system was last booted, or not a plain file
+owned by root.
+It records whose password was given, and is ignored when the policy now
+asks for another account's (see
+.B rootpw
+and
+.B targetpw
+in
+.IR sudoers (5)).
+.SH ENVIRONMENT
+The command does not inherit the caller's environment.
+It is given:
+.TP 16
+TERM
+from the caller if it is a plain terminal name, else ``unknown''.
+.TP
+PATH
+the policy's
+.IR secure_path .
+.TP
+HOME, SHELL, USER, LOGNAME
+the target user's.
+.TP
+SUDO_USER, SUDO_UID, SUDO_GID
+the invoking user's name, user ID and group ID.
+.TP
+SUDO_COMMAND
+the full path of the command and its arguments.
+It is cut short when the arguments are so long that a second copy of
+them would not fit in what
+.IR execve (2)
+accepts, so that a long command line still runs.
+.PP
+Variables named by the policy's
+.I env_keep
+list (by default COLUMNS, DISPLAY, LINES and TZ) are copied from the
+caller, except a value that looks like a shell function or a TZ that could
+name a file.
+Nothing else is passed: IFS, ENV, TERMCAP and the like never reach the
+command.
+.SH "EXIT STATUS"
+The command's exit status when it runs.
+Otherwise 1: a usage error, a policy file that cannot be used, a failed
+or missing password, a refused request, or a command that cannot be found
+or executed.
+.SH LOGGING
+Every command run and every refusal is sent to
+.IR syslog (3)
+with facility
+.BR auth :
+priority
+.B notice
+for a command that ran,
+.B alert
+for a refusal.
+The record names the user, terminal, working directory, target user and
+full command line.
+Each wrong password is recorded as it is given, with the count so far,
+before the user is told of it.
+Characters that are not printable ASCII are written as
+.BI # ooo
+in octal, so an argument cannot forge a record.
+A long record continues in further messages marked ``(command
+continued)''.
+The policy can also name a log file.
+.SH FILES
+.ta \w'/var/run/sudo/lect.uid  'u
+.nf
+/etc/sudoers	the policy; root-owned, mode 0440
+/var/run/sudo	timestamp directory; root-owned, mode 0700
+/var/run/sudo/ts.\fIuid\fP.\fIdev\fP	timestamp for one user and terminal
+/var/run/sudo/lect.\fIuid\fP	marks that the lecture has been given
+.fi
+.SH EXAMPLES
+.nf
+sudo /sbin/shutdown \-r +5
+sudo \-u daemon /usr/sbin/lpc status
+sudo \-l
+sudo \-s
+sudo sh \-c "cd /usr/adm && wc \-l messages"
+.fi
+.PP
+Redirection is done by the invoking shell, before
+.I sudo
+runs.
+To write a file as root, run a shell as in the last example.
+.SH DIAGNOSTICS
+.TP
+.I "user is not in the sudoers file.  This incident will be reported."
+No entry in the policy applies to the user on this host.
+.TP
+.I "Sorry, user ... is not allowed to execute ... as ... on ..."
+The user has entries, but none permits this command as this target.
+.TP
+.I "/etc/sudoers, line N: ..."
+The policy file has an error or the wrong owner or mode.
+.I Sudo
+runs nothing until it is fixed.
+Root can repair it with
+.IR visudo (8),
+which does not depend on
+.IR sudo .
+.TP
+.I "must be owned by root and have the setuid bit set"
+The program was installed without
+.BR "chown root" " and " "chmod 4755" .
+.SH "SEE ALSO"
+su(1), sudoers(5), visudo(8), syslog(3)
+.SH LIMITATIONS
+This is an independent implementation for 2.11BSD, not Todd Miller's
+.IR sudo ,
+and it offers a subset of that program:
+no
+.BR sudoedit ,
+no
+.B \-b
+.B \-E
+or
+.B \-g
+options, no setting variables on the command line, no plugins, I/O logging
+or mail, and no PAM.
+.PP
+A user allowed to run a shell, an editor, or any program that can start
+one has full use of the target account; restricting such a user to a list
+of commands restrains mistakes, not intent.
+.PP
+2.11BSD has no login sessions, so a timestamp belongs to a user and a
+terminal and stays good, within its timeout, after logout.
+Put
+.B "sudo \-k"
+in
+.I .logout
+to end it sooner.
+.PP
+Passwords on 2.11BSD are significant to eight characters only.
