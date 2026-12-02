@@ -14,6 +14,8 @@ install: all
 	${INSTALL} -c -m 755 smbd "${DESTDIR}${BINDIR}/smbd"
 	${INSTALL} -c -m 755 smbpwd "${DESTDIR}${BINDIR}/smbpwd"
 
+# Keep revoke.o resident for signal delivery; give crypto its own overlay
+# so resident code fits beside the 32 KiB overlay window.
 smbd: $(OBJS)
 	@if test "`uname -m`" = pdp11; then \
 		$(CC) -i $(LDFLAGS) -o smbd smbd.o wire.o revoke.o \
@@ -42,14 +44,17 @@ session.o: session.c smbd.h
 	$(CC) $(CFLAGS) -c session.c
 revoke.o: revoke.c smbd.h
 	$(CC) $(CFLAGS) -c revoke.c
-transport.o: transport.c smbd.h
-	$(CC) $(CFLAGS) -c transport.c
+transport.o: transport.c smbd.h ../tools/cpp
+	case "`uname -m`" in \
+	pdp11|pdp-11) $(CC) -tp -B../tools/ $(CFLAGS) -c transport.c ;; \
+	*) $(CC) $(CFLAGS) -c transport.c ;; \
+	esac
 crypto.o: crypto.c smbd.h
 	$(CC) $(CFLAGS) -c crypto.c
 
-smbpwd: smbpwd.c crypto.o wire.o smbd.h
+smbpwd: smbpwd.c crypto.o wire.o smbd.h ../tools/cpp ../tools/c1
 	@if test "`uname -m`" = pdp11; then \
-		$(CC) $(CFLAGS) -i $(LDFLAGS) -o smbpwd smbpwd.c crypto.o wire.o; \
+		$(CC) -tp1 -B../tools/ $(CFLAGS) -i $(LDFLAGS) -o smbpwd smbpwd.c crypto.o wire.o; \
 	else \
 		$(CC) $(CFLAGS) $(LDFLAGS) -o smbpwd smbpwd.c crypto.o wire.o; \
 	fi

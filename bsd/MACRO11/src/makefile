@@ -120,4 +120,8 @@ stream2.o: stream2.c util.h stream2.h
 util.o: util.c util.h
 rad50.o: rad50.c rad50.h
 dumpobj.o: dumpobj.c rad50.h util.h
-obj2bin.o: obj2bin.c object.h
+obj2bin.o: obj2bin.c object.h ../../tools/cpp ../../tools/c1
+	case "`uname -m`" in \
+	pdp11|pdp-11) ${CC} -tp1 -B../../tools/ ${SMALLCPP} ${CPPFLAGS} ${CFLAGS} -c obj2bin.c ;; \
+	*) ${CC} ${SMALLCPP} ${CPPFLAGS} ${CFLAGS} -c obj2bin.c ;; \
+	esac

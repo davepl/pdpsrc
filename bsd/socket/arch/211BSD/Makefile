@@ -66,8 +66,11 @@ wait_for_panel.o: wait_for_panel.s
 paneldump.o: paneldump.c panel_state.h
 	$(CC) $(CFLAGS) -c paneldump.c
 
-symboltest.o: symboltest.c
-	$(CC) $(CFLAGS) -c symboltest.c
+symboltest.o: symboltest.c ../../../tools/c0 ../../../tools/c1 ../../../tools/cpp
+	case "`uname -m`" in \
+	pdp11|pdp-11) $(CC) -t01p -B../../../tools/ $(CFLAGS) -c symboltest.c ;; \
+	*) $(CC) $(CFLAGS) -c symboltest.c ;; \
+	esac
 
 memtest.o: memtest.c
 	$(CC) $(CFLAGS) -c memtest.c

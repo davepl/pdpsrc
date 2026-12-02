@@ -65,8 +65,11 @@ chars: chars.c
 splash: splash.c
 	$(CC) $(CFLAGS) -o splash splash.c
 
-graphics/graphics: graphics/graphics.c
-	$(CC) $(CFLAGS) -o graphics/graphics graphics/graphics.c
+graphics/graphics: graphics/graphics.c ../tools/cpp
+	case "`uname -m`" in \
+	pdp11|pdp-11) $(CC) -tp -B../tools/ $(CFLAGS) -o graphics/graphics graphics/graphics.c ;; \
+	*) $(CC) $(CFLAGS) -o graphics/graphics graphics/graphics.c ;; \
+	esac
 
 # Clean target
 clean:

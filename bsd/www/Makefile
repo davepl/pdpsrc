@@ -17,8 +17,11 @@ native-webtop: FORCE
 httpd: FORCE
 	cd server && ${MAKE} all
 
-webtop: webtop.c webtop-fields.h ../pdp11_unistd.h
-	$(CC) $(CFLAGS) -i -o webtop webtop.c
+webtop: webtop.c webtop-fields.h ../pdp11_unistd.h ../tools/c0 ../tools/c1 ../tools/cpp
+	case "`uname -m`" in \
+	pdp11|pdp-11) $(CC) -t01p -B../tools/ $(CFLAGS) -i -o webtop webtop.c ;; \
+	*) $(CC) $(CFLAGS) -i -o webtop webtop.c ;; \
+	esac
 
 webtop-cgi: webtop-cgi.c ../pdp11_unistd.h
 	$(CC) $(CFLAGS) -o webtop-cgi webtop-cgi.c
