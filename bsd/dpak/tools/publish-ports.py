@@ -19,7 +19,7 @@ ports = {
     "novi": ("1.0", "Disk-backed full-screen editor for VT100 terminals"),
     "smbd": ("1.0", "SMB 2.0.2 file server and password utility"),
     "tmux": ("1.1", "Terminal multiplexer with detachable shell sessions"),
-    "sudo": ("1.1", "Policy-based sudo and visudo for split-I/D PDP-11s"),
+    "sudo": ("1.2", "Policy-based sudo and visudo for split-I/D PDP-11s"),
     "matrix": ("1.0", "Matrix rain with a downloadable VT220 katakana font"),
     "matrix2": ("1.0", "Matrix rain using the terminal's standard characters"),
     "wget": ("1.0", "Fetch an HTTP response, including headers, to stdout"),

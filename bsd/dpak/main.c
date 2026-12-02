@@ -12,7 +12,7 @@
 #include "net.h"
 
 #ifndef DPAK_VERSION
-#define DPAK_VERSION "1.6"
+#define DPAK_VERSION "1.7"
 #endif
 extern int selfup();
 

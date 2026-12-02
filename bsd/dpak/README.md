@@ -38,7 +38,7 @@ chmod 755 dpak.new
 
 The executable also runs from another directory as `./dpak`. If an older copy is already installed in `/usr/bin`, invoke the new one by its full path or replace the existing copy there. Package files still install under `/usr/local`. The normal shell PATH setup is below.
 
-The standalone binary in release 1.6 is 54,636 bytes. Its SHA-256 is `ca8cf6360a2a0df52d3eba60dcbe2ac9f9befb38ec27634f280b96f64751f902`. On a Mac, use `shasum -a 256 dpak` before transferring it.
+The standalone binary in release 1.7 is 53,774 bytes. Its SHA-256 is `e11c432736c0eef1f01db3aa50bc27c2f89ce886104e05b68f4a375139115ea8`. On a Mac, use `shasum -a 256 dpak` before transferring it.
 
 The initial executable is the trust anchor. Use a trusted LAN for plain FTP, or download the GitHub binary over HTTPS on a modern machine and transfer it to the PDP in binary mode. Once running, dpak authenticates the catalog and checks each downloaded package. An altered bootstrap executable could skip those checks.
 
@@ -164,7 +164,7 @@ Run `dpak update` before looking for newly published packages. Use `dpak search`
 
 The catalog includes three prime benchmarks (`sieve`, `segsieve`, `vmsieve`), `wget` for plain HTTP, `pdpfetch` for system information, and `rzsz` for ZMODEM transfers. The last package installs `rz` and `sz` with their respective manuals and the original distribution terms. Choose `matrix` for VT220 downloadable katakana or `matrix2` for terminals with standard characters.
 
-Install the current standalone dpak before installing `sudo` or `top` with an older client. Check `which dpak` to see which copy the shell runs. The two packages require installation by root in the standard prefix. Starting with package 1.1, `sudo` consults `/etc/sudoers` and ships `visudo` plus matching `sudo(8)`, `visudo(8)` and `sudoers(5)` manuals. Use dpak 1.6 or later: run `dpak update`, then `dpak install sudo` as root. On a fresh install, upgrade, or repeat install of sudo 1.1, dpak creates `/etc/sudoers` (root:wheel, mode 0440) from the verified package sample only when the path is absent. An existing policy is never changed, and uninstalling sudo does not remove it. Check the policy with `/usr/local/sbin/visudo -c`. The sample asks wheel members for their own password, unlike 1.0. Use `/usr/local/bin/sudo` and `man -M /usr/local/man 8 sudo` to select the packaged versions if another sudo or manual is installed. The process monitor `top` uses group kmem for its kernel reads.
+Install the current standalone dpak before installing `sudo` or `tmog` with an older client. Check `which dpak` to see which copy the shell runs. The two packages require installation by root in the standard prefix. Starting with package 1.1, `sudo` consults `/etc/sudoers` and ships `visudo` plus matching `sudo(8)`, `visudo(8)` and `sudoers(5)` manuals. Use dpak 1.6 or later: run `dpak update`, then `dpak install sudo` as root. On a fresh install, upgrade, or repeat install of sudo 1.1, dpak creates `/etc/sudoers` (root:wheel, mode 0440) from the verified package sample only when the path is absent. An existing policy is never changed, and uninstalling sudo does not remove it. Check the policy with `/usr/local/sbin/visudo -c`. The sample asks wheel members for their own password, unlike 1.0. Use `/usr/local/bin/sudo` and `man -M /usr/local/man 8 sudo` to select the packaged versions if another sudo or manual is installed. The process monitor `tmog` uses group kmem for its kernel reads.
 
 Install `tmux` for detachable shell sessions (`man tmux`), or `smbd` for a read-only-by-default SMB 2.0.2 file server. The SMB package installs `smbd` and `smbpwd` in `/usr/local/sbin`. Read `man smbd` for account, export and random-pool setup before starting the daemon. To add either for the first time, run `dpak update` followed by `dpak install tmux smbd`. Later releases of installed packages are picked up by `dpak upgrade`.
 
@@ -180,7 +180,7 @@ python3 tools/publish-ports.py --build /path/to/native/bsd --repo /path/to/stagi
 python3 tools/deploy-caddy.py /path/to/staging
 ```
 
-The process monitor's source is now `bsd/tmog` and it is packaged as `tmog`. The catalog's `top` 1.0 was published before the rename and stays until a release replaces it; installing `tmog` needs a client built with `bin/tmog` in its list of set-group-ID programs, which means one newer than dpak 1.6.
+Run `dpak update` as root to upgrade the client to 1.7, then run `dpak install tmog`. The executable installs as `/usr/local/bin/tmog` with group kmem and mode 2755. The catalog retains the previously published top 1.0 for existing installations.
 
 The command packages include roff and preformatted manual pages. The Links source download is a companion archive named `links-1.0.12-src.tar`. Extract it, then unpack the enclosed `links-source.tar.gz` on a modern host.
 
