@@ -19,7 +19,7 @@ The build includes the 2.9BSD sieve, MACRO11 tools and assembly sample,
 native assembly sieve and attention program, both BASIC interpreters,
 bug demonstrations, both Dhrystone versions, HTTP servers, menu, MQTT,
 novi, rz/sz and transfer utilities, the read-only RA seek exerciser, the SMB2 file server, screen demonstrations, sieves, the native
-socket client and diagnostics, sudo, top, wget, and the web helpers. The
+socket client and diagnostics, sudo, tmog, wget, and the web helpers. The
 MACRO11 sample produces a bare-metal image; building it does not run it.
 Foreign socket clients, kernel source examples, archived websites and the
 historical simulator/Fortran prototype images are not native BSD programs.
@@ -50,7 +50,7 @@ make SUBDIRS=novi clean
 
 On macOS, the same command builds all portable programs and the MACRO11
 assembly sample. It reports skips for the native assembly sieve, attention
-program, `seektest`, `top`, and `webtop`, which require PDP-11 assembly or
+program, `seektest`, `tmog`, and `webtop`, which require PDP-11 assembly or
 2.11BSD kernel interfaces. The file-backed `vmsieve` requires the native
 2.11BSD `libvmf`. The segmented `segsieve` builds on both hosts. The other
 web helpers and HTTP servers still build, and the socket client is selected
@@ -91,10 +91,12 @@ Runtime tools, transfer aliases and the native socket diagnostics are included;
 test executables, compiler helpers and the MACRO11 bare-metal sample are not
 installed. To keep distinct programs from overwriting one another, the
 assembly sieve installs as `asmsieve`, the 2.9BSD sieve as `krsieve29`, and
-the website's HTTP server as `www-httpd`. The other programs keep their
+the website's HTTP server as `www-httpd`. The process monitor is named
+`tmog`, not `top`, so that it neither hides nor is hidden by the system's
+`/usr/ucb/top`. The other programs keep their
 binary names; `graphics/graphics` installs as `graphics`.
 
-`sudo` is installed root-owned with mode 4755, and `top` retains its
+`sudo` is installed root-owned with mode 4755, and `tmog` retains its
 root:kmem ownership and mode 2755. Other binaries use mode 755. These
 privileged ownership settings also require root when staging those programs.
 The `sudo` directory also installs `visudo`, its manual pages, and a sample

@@ -6,6 +6,9 @@ test counts are historical; they do not describe the current executable.
 See [PERFORMANCE.md](PERFORMANCE.md) for the current implementation's
 native functional checks, comparison measurements and reproduction steps.
 
+The program was called `top` then and is now `tmog`. The directory, build
+command and `./top` invocation below are as they were at the time.
+
 ## Original live verification
 
 Built and tested on the user's PDP over Telnet at 127.0.0.1:2323, using

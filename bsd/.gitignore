@@ -69,5 +69,5 @@ core
 /sudo/visudo
 /sudo/tests/policy
 /sudo/*.0
-/top/top
+/tmog/tmog
 /wget/wget

@@ -1,7 +1,7 @@
 Formatting and renderer regression tests
 =======================================
 
-On a modern development host, run from bsd/top:
+On a modern development host, run from bsd/tmog:
     tests/run.sh
 
 The suite includes the real screen.c against a fake tty/termcap terminal;
@@ -9,7 +9,7 @@ it checks visible cells, attributes, bounded allocation and restoration.
 Two hundred deterministic randomized frames compare the visible terminal
 with the requested contents. Focused checks cover unchanged frames with no
 output or flush, changed spans, prompts, resize extremes and startup failures.
-It extracts fixed(), header_text() and the process-row block from top.c,
+It extracts fixed(), header_text() and the process-row block from tmog.c,
 and includes the actual format.h. No copied implementation is substituted.
 
 The typed helper tests exhaust all 65,536 signed16 values on the host and
@@ -25,7 +25,7 @@ It compares the actual fixed() with an independent 64-bit oracle across
 274,630 power-of-two residue, word-range and 32-bit boundary cases. This
 supplements the native tests; host long arithmetic can be wider than 32 bits.
 
-On native 2.11BSD, run from bsd/top:
+On native 2.11BSD, run from bsd/tmog:
     /bin/sh tests/native-format.sh
 
 That runner uses simple sed extraction and native cc -O -i in a newly made
@@ -37,7 +37,7 @@ initialization. Native printf ignores a negative dynamic width; the test
 oracle spells left alignment as an explicit '-' flag with a positive width,
 which preserves the intended semantics on both native and modern libc.
 Each group prints a success message; the final marker is:
-    all native top formatting tests passed
+    all native tmog formatting tests passed
 
 The smaller /bin/sh tests/native-fixed.sh remains available for only the
 88 numeric goldens. Both native runners keep an explicit failure status

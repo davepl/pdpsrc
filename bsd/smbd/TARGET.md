@@ -31,7 +31,8 @@ retain measurements and observations from the stated implementation milestones.
 | Syntax checked | K&R function definitions, ANSI parameter declarations/prototypes, `const`, `unsigned long` |
 | Header inspection | `signed` and `volatile` compiler keywords present; `stdint.h` exists but its 64-bit typedefs are disabled under `#ifdef notyet` |
 
-The repository's older `top` records refer to patch levels 481 and 498;
+The repository's older `tmog` (formerly `top`) records refer to patch
+levels 481 and 498;
 those are historical, not the running target's version. A separate source
 checkout at `/Users/dave/source/repos/2.11BSD` identifies itself as patch
 431, so it was not treated as the authority for installed headers. Its old

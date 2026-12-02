@@ -5,8 +5,8 @@
  * Positive widths pad on the left; negative widths pad on the right.
  * Width is a minimum: large values remain visible instead of truncating.
  */
-#ifndef TOP_LINE_FORMAT_H
-#define TOP_LINE_FORMAT_H
+#ifndef TMOG_LINE_FORMAT_H
+#define TMOG_LINE_FORMAT_H
 
 struct output_line {
     char *next, *end;

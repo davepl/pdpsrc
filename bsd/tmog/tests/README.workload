@@ -1,18 +1,18 @@
 Native process-state workload
 =============================
 
-On 2.11BSD, from bsd/top:
+On 2.11BSD, from bsd/tmog:
 
-    cc -O -i -o top-workload tests/workload.c
-    ./top-workload 30
+    cc -O -i -o tmog-workload tests/workload.c
+    ./tmog-workload 30
 
-While it runs, use a second terminal to run the candidate top. The harness
+While it runs, use a second terminal to run the tmog under test. The harness
 prints the PIDs of its stopped child, intentional zombie, and churn manager.
-The 33 sleeping children force top beyond its initial 32-row allocation.
+The 33 sleeping children force tmog beyond its initial 32-row allocation.
 The manager forks and reaps one short-lived child per second, exercising
-process creation and exit while top samples the live kernel tables.
+process creation and exit while tmog samples the live kernel tables.
 
-Check that top stays responsive, reports T and Z for the printed PIDs, and
+Check that tmog stays responsive, reports T and Z for the printed PIDs, and
 does not interpret the zombie's overlaid accounting fields as segment sizes.
 PID sorting (-o 0) helps locate the printed PIDs; rows may extend beyond one
 screen. Repeat with idle filtering, and verify recovery after the workload
