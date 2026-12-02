@@ -70,6 +70,42 @@ int from, to;
 	return n;
 }
 
+/*
+ * Do two files hold the same bytes?  The size and modification time
+ * cannot say: an edit made within the second the copy was written, that
+ * leaves the length alone, changes neither.
+ */
+static int
+same_contents(a, b)
+char *a, *b;
+{
+	char abuf[512], bbuf[512];
+	int afd, bfd, n, m, same;
+
+	same = 0;
+	afd = open(a, O_RDONLY, 0);
+	bfd = open(b, O_RDONLY, 0);
+	if (afd >= 0 && bfd >= 0) {
+		for (;;) {
+			n = read(afd, abuf, sizeof(abuf));
+			m = read(bfd, bbuf, sizeof(bbuf));
+			if (n != m || n < 0)
+				break;
+			if (n == 0) {
+				same = 1;
+				break;
+			}
+			if (memcmp(abuf, bbuf, n) != 0)
+				break;
+		}
+	}
+	if (afd >= 0)
+		close(afd);
+	if (bfd >= 0)
+		close(bfd);
+	return same;
+}
+
 /* Run the editor on the temporary file; line > 0 starts there. */
 static void
 run_editor(line)
@@ -139,7 +175,7 @@ main(argc, argv)
 int argc;
 char **argv;
 {
-	struct stat before, after, orig;
+	struct stat after, orig;
 	int i, checkonly, isdefault, fd, tfd, line, c, existed;
 	char *p;
 
@@ -211,6 +247,8 @@ char **argv;
 	tfd = open(tmpfile_name, O_WRONLY | O_CREAT | O_EXCL, 0600);
 	if (tfd < 0) {
 		perror(tmpfile_name);
+		tmpfile_name = 0;	/* not ours to remove */
+		cleanup();
 		exit(1);
 	}
 	if (copy_file(fd, tfd) < 0) {
@@ -219,11 +257,6 @@ char **argv;
 		exit(1);
 	}
 	close(tfd);
-	if (stat(tmpfile_name, &before) < 0) {
-		perror(tmpfile_name);
-		cleanup();
-		exit(1);
-	}
 
 	line = 0;
 	for (;;) {
@@ -255,8 +288,7 @@ char **argv;
 			break;
 	}
 
-	if (after.st_size == before.st_size && after.st_mtime == before.st_mtime &&
-	    existed) {
+	if (existed && same_contents(sudoers, tmpfile_name)) {
 		if (!quiet)
 			fprintf(stderr, "visudo: %s unchanged\n", sudoers);
 		cleanup();
@@ -279,7 +311,6 @@ char **argv;
 		cleanup();
 		exit(1);
 	}
-	created = 0;
 	if (rename(tmpfile_name, sudoers) < 0) {
 		perror("visudo: rename");
 		cleanup();

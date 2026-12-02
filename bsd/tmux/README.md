@@ -37,6 +37,38 @@ files tmux ships are ISC or BSD licensed, and three build-tool files come
 from 2.11BSD under the Caldera and Berkeley licenses. [LICENSE.md](LICENSE.md)
 lists every part, its owners and its terms.
 
+## Installing
+
+`make` builds `upstream/tmux` and formats the manual page `native/tmux.1`
+into `upstream/tmux.0`. `make install`, run as root afterwards, copies the
+executable, stripped, to `/usr/bin/tmux`, its message file to
+`/usr/lib/tmux.msg` and the manual page to `/usr/man/cat1/tmux.0`. It does
+not compile, link or format, so nothing is built as
+root, and it stops if `tmux` has not been built. `/usr/bin` is used because
+`/usr/local/bin` is not on 2.11BSD's default login path.
+`make install DESTDIR=/some/dir` installs under another root; the `usr/bin`,
+`usr/lib` and `usr/man/cat1` directories must already exist there. Do not
+stage under `/tmp` on a system whose root filesystem is small: the executable
+is over 200 KB.
+
+Started by bare name, `tmux` reads `/usr/lib/tmux.msg`. Started by a path, it
+reads `tmux.msg` beside the executable, and `TMUX_MSGFILE` overrides both.
+The two files must come from the same build.
+
+`native/tmux.1` describes this build only: its 28 commands, its keys
+including the session keys, and its limits. It is written with the `-man`
+macros, which 2.11BSD's `nroff` has; the upstream `tmux.1` uses `mdoc` and
+covers commands this build lacks.
+
+Use `TERM=xterm`. tmux needs a terminal type that can scroll in reverse and
+insert and delete lines; 2.11BSD's `ansi` and `vt100` entries cannot, and
+tmux refuses to start on them. When that happens the native build adds
+`Terminal suggestion: TERM=xterm; export TERM` to the error.
+
+Tested on Minerva on November 27, 2026 into a `DESTDIR` as an ordinary user,
+and the installed executable ran the session-key test above. With `TERM=ansi`
+and `TERM=vt100` it printed the missing capability and the suggestion.
+
 ## Source layout
 
 | Path | Purpose |
@@ -48,7 +80,7 @@ lists every part, its owners and its terms.
 | `upstream/config.h` | Checked-in native configuration; do not overwrite it with `configure` on the PDP-11. |
 | `native-src/` | Generated native release copies of upstream C: debug traces omitted, repeated string literals replaced by references to a shared array, error text replaced by message-file references. Profile selection determines which objects are compiled and linked. |
 | `native/xstr.c` | Generated array of the string literals the native objects share. |
-| `native/tmux.msg` | Generated message file: the error text the native executable reads at run time. It is installed beside the executable. |
+| `native/tmux.msg` | Generated message file: the error text the native executable reads at run time. `make` copies it beside the executable and `make install` puts it in `/usr/lib`. |
 | `native/` | 2.11BSD terminal, pty, termcap, string and working-directory adapters, plus protocol-size checks and compiler wrappers. |
 | `native/trees/` | Checked-in, pre-expanded RB/SPLAY implementations from the canonical tree macros. |
 | `native-mk/Gxx.mk` | Generated small makefiles, each compiling at most eight objects: 13 chunks for milestone or 19 for full. |
@@ -235,6 +267,18 @@ does not enable it.
 
 History and copy mode in this profile:
 
+- F1 to F4, with no prefix, switch the client to the first four sessions in
+  the order `list-sessions` shows them. The key one past the last session
+  creates a session there and switches to it: with two sessions, F3 makes a
+  third, and F4 does nothing until that third exists. The keys arrive as the
+  VT100 PF sequences (`ESC O P` to `ESC O S`), which the `xterm` entry in
+  2.11BSD's `/etc/termcap` describes as `k1` to `k4`. The `vt102` entry
+  defines `k1` to `k4` as keypad codes instead, so the session keys do not
+  work with `TERM=vt102`. They are not passed to the program in the window, and a `bind-key -n` binding
+  for one of them takes precedence. Tested natively on November 27, 2026:
+  from one session, F2, F3 and F4 created the second, third and fourth in
+  turn, and no key created a fifth. Four one-window sessions is the most
+  that has been run this way.
 - `C-b [` (or `C-b` PageUp) enters copy mode: page and scroll through the
   window's history, search it, select, and copy. `C-b ]` pastes.
 - A window keeps its last 480 rows. Twelve windows can have history at once;

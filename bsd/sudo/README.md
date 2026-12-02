@@ -50,13 +50,13 @@ dave        ALL = NOPASSWD: HALT, (daemon) /usr/sbin/lpc
 
 - **Policy file.** Used only if it is a regular file owned by root, not writable by group or others and not readable by others, and only if every line parses. An unknown setting or unsupported feature is an error, not something skipped, and with any error sudo runs nothing. `visudo` does not depend on sudo, so root can always repair the file.
 - **Fixed paths.** The policy file, the timestamp directory and the search path are compiled in. Nothing is taken from the command line or the environment.
-- **Password.** Read from `/dev/tty` with echo off, up to 127 characters, wiped after use. Three tries, two seconds after each failure, a five-minute timeout. The terminal is restored on interrupt and timeout. The password is asked for before a request is refused, so an unattended terminal reveals nothing about the policy.
-- **Timestamps.** `/var/run/sudo` must be a real directory owned by root with no access for others; a symbolic link or a looser directory is ignored. A ticket is honoured only if it is a single-link regular file owned by root, mode 0600, naming the same user and terminal, not dated in the future, written since the last boot, and within the timeout. The terminal is the controlling terminal as the kernel reports it, so redirecting descriptors does not change which ticket applies.
-- **Environment.** The command gets a new environment: `TERM` (if it is a plain name), `PATH` (the policy's `secure_path`), `HOME`, `SHELL`, `USER`, `LOGNAME` and `SUDO_*`. Other variables pass only if `env_keep` names them. `IFS`, `ENV`, `TERMCAP`, `EXINIT` and the like never reach the command. sudo itself runs with an empty environment apart from a checked `TZ`.
-- **Command.** Looked up on `secure_path`; relative directories, `.` included, are never searched. Wildcards in a path do not match `/`. When a rule names a program and the user reaches the same file by another path, sudo runs the path written in the policy.
+- **Password.** Read from `/dev/tty` with echo off, up to 127 characters, wiped after use. Three tries, two seconds after each failure, a five-minute timeout. The terminal is restored on interrupt and timeout. The password is asked for before a request is refused, so an unattended terminal reveals nothing about the policy. Each wrong password is logged as it is given, before the user is told, so interrupting sudo does not hide a guess.
+- **Timestamps.** `/var/run/sudo` must be a real directory owned by root with no access for others; a symbolic link or a looser directory is ignored. A ticket is honoured only if it is a single-link regular file owned by root, mode 0600, naming the same user and terminal and the account whose password was given, not dated in the future, written since the last boot, and within the timeout. The terminal is the controlling terminal as the kernel reports it, so redirecting descriptors does not change which ticket applies. Under `targetpw` or `rootpw` a ticket earned with one account's password does not serve when another's is wanted.
+- **Environment.** The command gets a new environment: `TERM` (if it is a plain name), `PATH` (the policy's `secure_path`), `HOME`, `SHELL`, `USER`, `LOGNAME` and `SUDO_*`. `SUDO_COMMAND` repeats the arguments, so it is shortened when both copies would not fit in the 5120 bytes `execve` accepts here; a long command line runs with sudo as it does without. Other variables pass only if `env_keep` names them. `IFS`, `ENV`, `TERMCAP`, `EXINIT` and the like never reach the command. sudo itself runs with an empty environment apart from a checked `TZ`.
+- **Command.** Looked up on `secure_path`; relative directories, `.` included, are never searched. Wildcards in a path do not match `/`, and never match a path written with an empty, `.` or `..` component, so `/home/*/bin/tool` does not cover `/home/../bin/tool`. When a rule names a program and the user reaches the same file by another path, sudo runs the path written in the policy.
 - **Privilege.** `setgid`, `initgroups`, `setuid`, then a check that all four IDs changed and that root cannot be regained. No temporary privilege switching anywhere.
-- **Process state.** Descriptors 0 to 2 are made valid and all others closed at start and again before the command runs. Core dumps are off while sudo holds password hashes. The caller's file size limit is lifted while sudo logs and restored for the command. `umask` is 077 inside sudo.
-- **Logging.** Every command and every refusal goes to syslog (`auth`, `notice` for success, `alert` for refusal) and optionally to a log file. Non-printing characters are written as `#ooo`, and long records are split, because 2.11BSD's `syslog(3)` formats into a fixed 640-byte buffer.
+- **Process state.** Descriptors 0 to 2 are made valid and all others closed at start and again before the command runs. Core dumps are off while sudo holds password hashes. The caller's CPU, file size, data and stack limits are lifted while sudo works, so none can stop it between a decision and its log record, and restored for the command. `umask` is 077 inside sudo.
+- **Logging.** Every command and every refusal goes to syslog (`auth`, `notice` for success, `alert` for refusal) and optionally to a log file. Non-printing characters are written as `#ooo`, and long records are split, because 2.11BSD's `syslog(3)` formats into a fixed 640-byte buffer. A log file record is appended whole in one write, without a lock that a stopped sudo could hold against the others.
 
 ## Differences from the usual sudo
 
@@ -82,11 +82,11 @@ As with any sudo, a user allowed to run a shell, an editor or anything that can 
 | `sudoers` | Sample policy. |
 | `tests/` | Policy tests; see below. |
 
-The sources use old-style function definitions and no prototypes, and do not include `<unistd.h>` on the PDP-11, so they should suit the 2.11BSD compiler at older patch levels as well; only patch level 481 has been tried. With `-std=gnu89` they build on a modern host. The native binary is split I/D: 43 KB of text, 19 KB of data and bss.
+The sources use old-style function definitions and no prototypes, and do not include `<unistd.h>` on the PDP-11, so they should suit the 2.11BSD compiler at older patch levels as well; only patch level 481 has been tried. With `-std=gnu89` they build on a modern host. The native binary is split I/D: 44 KB of text, 19 KB of data and bss.
 
 ## Tests
 
-`make test` builds `tests/policy`, a harness around the parser, matcher and environment builder with no privilege involved, and runs 166 checks from `tests/test_policy.py`. The same checks run natively:
+`make test` builds `tests/policy`, a harness around the parser, matcher and environment builder with no privilege involved, and runs 178 checks from `tests/test_policy.py`. The same checks run natively:
 
 ```sh
 make tests/policy && sh tests/native-policy.sh
@@ -110,5 +110,21 @@ The installed set-user-ID binary was then exercised as ordinary users, with thes
 - `targetpw`, `requiretty`, `!authenticate`, `runas_default`, `!tty_tickets`, `umask`, `secure_path`, `timestamp_timeout`, `passwd_timeout` and `logfile` each behaved as documented. `rootpw` was tested only as far as refusing root's empty password.
 - With the caller's file size limit at 0 the log record was still written and the command had the limit back; with every descriptor in use sudo still ran.
 - `visudo` kept the old file after a bad edit, installed a good one with mode 0440, and refused to run for an ordinary user.
+
+### Review and native validation, December 2, 2026
+
+A security review changed `sudo.c`, `match.c`, `sys.c` and `visudo.c`. The result was built on a second fresh pl481 system (no compiler warnings, all 178 policy checks passed natively) and each change was checked against the earlier binary, both installed set-user-ID and run as ordinary users:
+
+- With `targetpw`, after giving one target's password the earlier binary ran a command as root with no further password; this one asks for root's, and still honours the ticket for the first target.
+- A wrong password followed by killing or interrupting sudo left nothing in the log before; now the attempt is recorded first. Three wrong passwords give three records, counted 1 to 3.
+- With the log file locked by another process the earlier binary waited for the lock; this one appends its record at once.
+- A rule `/usr/tmp/*/tool` let the earlier binary run `/usr/tmp/./tool` and `/usr/tmp//tool`; this one refuses both.
+- With CPU, file size, data, stack and core limits set by the caller, sudo ran, logged, and the command had all five back.
+- A command line with a 2600-byte argument failed before ("unable to execute", with a stale error text); arguments up to 4900 bytes now run, and `SUDO_COMMAND` was cut to about 800 bytes for a 4000-byte argument. The 2.11BSD kernel returns from an over-long `execve` with no error number, so sudo names that case itself.
+- `sudo -s /path/command` and `sudo -i /path/command` failed before: neither `sh` nor `csh` finds a command whose name has a backslash before each slash. Slashes are no longer escaped.
+- A password of 200 characters counted as one wrong attempt and the right one was then accepted.
+- `visudo` discarded five out of five scripted edits that kept the file's length; it now compares contents and installed all five. A bad edit of a new file left nothing behind.
+
+The other flows listed above (`-k`, `-K`, `-v`, `-l`, `-n`, `-S`, `-u`, a user not in the file, the ticket file's owner and mode) were run again and behaved as before.
 
 Not tested natively: a real PDP-11, a kernel with networking and a running `syslogd` (on the test system `syslog(3)` wrote `/usr/adm/messages` directly), terminals other than the console, and patch levels other than 481. The privileged tests were run from throw-away scripts that create accounts with known passwords, so they are not kept in the repository.

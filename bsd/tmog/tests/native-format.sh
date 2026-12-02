@@ -1,21 +1,21 @@
 #!/bin/sh
-# Native 2.11BSD checks. Run from bsd/top; dirname and mktemp need not exist.
+# Native 2.11BSD checks. Run from bsd/tmog; dirname and mktemp need not exist.
 source_dir=`pwd`
-if test -f "$source_dir/top.c" && test -f "$source_dir/format.h" && \
+if test -f "$source_dir/tmog.c" && test -f "$source_dir/format.h" && \
     test -f "$source_dir/tests/format-test.c" && \
     test -f "$source_dir/tests/row-test.c" && \
     test -f "$source_dir/tests/fixed-test.c"
 then
     :
 else
-    echo "run this script from the bsd/top directory" >&2
+    echo "run this script from the bsd/tmog directory" >&2
     exit 1
 fi
 
 # A failed mkdir must stop us before any generated write or cleanup trap.
 # Old /bin/sh can reset $? before the EXIT trap runs. Keep an explicit
 # nonzero status until every check passes; cleanup must not hide failure.
-testdir=/tmp/top-format.$$
+testdir=/tmp/tmog-format.$$
 umask 077
 if mkdir "$testdir"
 then
@@ -41,9 +41,9 @@ trap 'exit 1' 1 2 3 15
 # Use simple sed ranges accepted by the native tools. An empty extraction
 # is an error; the test must never succeed without the production function.
 sed -n '/^fixed(buf, value, scale, digits)/,/^}/p' \
-    "$source_dir/top.c" > "$testdir/fixed-body.h" || exit 1
+    "$source_dir/tmog.c" > "$testdir/fixed-body.h" || exit 1
 sed -n '/line_start(&row_text, line, sizeof(line));/,/line_finish(&row_text);/p' \
-    "$source_dir/top.c" > "$testdir/row-block.h" || exit 1
+    "$source_dir/tmog.c" > "$testdir/row-block.h" || exit 1
 if test -s "$testdir/fixed-body.h" && test -s "$testdir/row-block.h"
 then
     :
@@ -69,6 +69,6 @@ cc -O -i -o fixed-test fixed-test.c || exit 1
 ./format-test || exit 1
 ./row-test || exit 1
 ./fixed-test || exit 1
-echo "all native top formatting tests passed"
+echo "all native tmog formatting tests passed"
 test_status=0
 exit 0

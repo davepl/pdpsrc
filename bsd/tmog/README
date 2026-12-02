@@ -1,42 +1,46 @@
-top for 2.11BSD UNIX / PDP-11
-===========================
+tmog for 2.11BSD UNIX / PDP-11
+==============================
+
+tmog is a process monitor in the manner of top. It has a name of its own
+so that it can be installed beside the system's /usr/ucb/top, and neither
+program hides the other on a search path.
 
 Build and run
 -------------
-On the PDP, enter the bsd/top directory of your checkout and run:
+On the PDP, enter the bsd/tmog directory of your checkout and run:
 
     make
 
 Install once as root (or with a working sudo):
 
     sudo make install
-    /usr/bin/top
+    /usr/bin/tmog
 
 The installed executable is root:kmem, mode 2755, like UCB top. Any user
 can run it without sudo; the kmem group grants read access to /dev/kmem,
-/dev/mem and /dev/swap. After opening these devices read-only, top drops
+/dev/mem and /dev/swap. After opening these devices read-only, tmog drops
 its extra group privilege. Do not make the devices world-readable.
 BINDIR defaults to /usr/bin and can be overridden when installing.
 
 If you prefer to run the executable in this source directory:
 
     sudo make install-local
-    ./top
+    ./tmog
 
 Repeat installation after rebuilding: make produces an ordinary executable
 without special permissions. The build removes the old executable first
 so its root ownership after install-local does not prevent rebuilding as
-the source directory's owner. top.debug is never given special permissions.
+the source directory's owner. tmog.debug is never given special permissions.
 
 Use an interactive terminal. TERM must name the terminal being used. For
 a VT100-compatible terminal, for example:
 
     TERM=vt100; export TERM
-    /usr/bin/top
+    /usr/bin/tmog
 
 The native build uses separate instruction and data spaces (-i) and the
-2.11BSD termcap library. make produces the stripped executable top and
-keeps top.debug with symbols for diagnosis. It does not install or replace
+2.11BSD termcap library. make produces the stripped executable tmog and
+keeps tmog.debug with symbols for diagnosis. It does not install or replace
 /usr/ucb/top. No curses, ncurses, /proc, Linux interfaces, or subprocesses
 are used to collect or display statistics.
 
@@ -69,7 +73,7 @@ displayed process sizes.
 States are R for running/runnable, S for sleeping/waiting, T for stopped,
 and Z for zombie. A following 's' means the process is swapped out. '?' in
 the time fields means that its user area could not be read consistently.
-Processes can exit or move while top reads memory; such entries do not
+Processes can exit or move while tmog reads memory; such entries do not
 abort the monitor. Zombie exit accounting is handled separately because
 the kernel reuses parts of a zombie's process structure for different data.
 
@@ -144,7 +148,7 @@ command names and accounting fields.
 
 A sample first reads the kernel process table, then the necessary prefix
 of each user area. The user area's owning-slot pointer is checked before
-its accounting is accepted. After all user areas have been read, top reads
+its accounting is accepted. After all user areas have been read, tmog reads
 the relevant process-table prefix again into the same buffer and validates
 each row's PID, address and RAM/swap location. This batches the consistency
 checks into one final read instead of seeking and reading once per process.
@@ -164,7 +168,7 @@ open, as the system top does. Login/logout normally update records in
 place, and rewind discards buffered records before rereading. Retaining
 the stream avoids repeated open/close operations and buffer allocation.
 An initial open failure is retried. If an administrator replaces utmp
-with a different file, restart top so it opens the replacement; an open
+with a different file, restart tmog so it opens the replacement; an open
 descriptor continues to refer to the original file.
 
 CPU, memory and process-time fields use integer fixed-point formatting.
@@ -203,7 +207,7 @@ and buffered output are unsafe to call from an interrupted signal handler.
 
 Testing and measurement
 -----------------------
-On a modern development host, run from bsd/top:
+On a modern development host, run from bsd/tmog:
 
     sh tests/run.sh
 

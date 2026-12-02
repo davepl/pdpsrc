@@ -233,6 +233,9 @@ cat > /usr/tmp/sudotest/env2 << \END_OF_FILE
 Defaults !secure_path, !env_keep
 Defaults env_keep = "FUNC TZ"
 END_OF_FILE
+cat > /usr/tmp/sudotest/wildpath << \END_OF_FILE
+dave ALL = /home/*/bin/tool, /usr/??/ls, /opt/[a-z.]*/run
+END_OF_FILE
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/basic' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
@@ -1144,6 +1147,78 @@ cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
 cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 166: glob '"'"'*'"'"' '"'"'a/b'"'"' path=1'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/home/dave/bin/tool' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 167: a star for one directory'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/home/../bin/tool' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+unspec listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 168: a star does not take ..'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/home/./bin/tool' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+unspec listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 169: a star does not take .'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/home//bin/tool' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+unspec listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 170: a star does not take nothing'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/home/dave/bin/../bin/tool' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+unspec listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 171: no .. anywhere in a path matched by wildcard'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/usr/xx/ls' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 172: question marks for one directory'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/usr/../ls' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+unspec listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 173: question marks do not take ..'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/opt/pkg/run' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 174: a bracket and a star'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/opt/../run' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+unspec listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 175: a bracket does not take ..'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/opt/.hidden/run' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 176: a name that only begins with a dot'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/opt/..x/run' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 177: a name that only begins with two dots'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' 'home/dave/bin/tool' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+unspec listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 178: a relative path matches no wildcard'; cat $D/out; }
 rm -rf $D
 echo $n checks, $fail failed
 test $fail = 0

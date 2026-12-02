@@ -57,6 +57,7 @@ class NativeMakefiles(unittest.TestCase):
             (self.root / 'native' / name).write_text('/* native header sentinel */\n')
         # The link step installs the error text beside the executable.
         (self.root / 'native/tmux.msg').write_bytes(b'tmuxmsg 00000000\nmessage sentinel\0')
+        (self.root / 'native/tmux.1').write_text('.\\" manual sentinel\n')
         for tree in (ROOT / 'native/trees').glob('*.inc'):
             (self.root / 'native/trees' / tree.name).write_text('/* tree sentinel */\n')
         self.commands = self.root / 'commands.jsonl'
@@ -104,7 +105,8 @@ for name in names:
 
     def make(self, target, **environment):
         env = dict(self.env, **environment)
-        return subprocess.run(['make', '-f', '../Makefile.211bsd', target],
+        # The host has no /usr/man/manroff; cat stands in for the formatter.
+        return subprocess.run(['make', '-f', '../Makefile.211bsd', 'MANROFF=cat', target],
                               cwd=self.work, env=env, text=True, capture_output=True)
 
     def records(self):

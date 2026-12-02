@@ -1,5 +1,8 @@
 /*
- * top -- a process monitor for 2.11BSD on the PDP-11.
+ * tmog -- a process monitor for 2.11BSD on the PDP-11.
+ *
+ * It is a top under a name of its own, so that it can be installed
+ * beside the system's /usr/ucb/top.
  *
  * Written for the native 2.11BSD C compiler and termcap.
  * The kernel interfaces were checked against this system's ps(1), vmstat(1)
@@ -658,7 +661,7 @@ draw()
     header = header_text();
     screen_begin();
     if (screen_rows < 9 || screen_cols < 40) {
-        putrow(0, "top: enlarge terminal to at least 40x9", 0);
+        putrow(0, "tmog: enlarge terminal to at least 40x9", 0);
         putrow(1, "q quits; resize to continue", 0);
         screen_finish();
         return;
@@ -853,7 +856,7 @@ int low, high;
 static void
 usage()
 {
-    fprintf(stderr, "usage: top [-s seconds] [-o column] [-n rows] [-I] [-h]\n");
+    fprintf(stderr, "usage: tmog [-s seconds] [-o column] [-n rows] [-I] [-h]\n");
     fprintf(stderr, "  -s  refresh interval, 0.1 to 1800 seconds (default 1)\n");
     fprintf(stderr, "  -o  sort column 0..10; default 9 (DTIME then TIME)\n");
     fprintf(stderr, "  -n  maximum processes displayed (0 fills the screen)\n");
@@ -890,11 +893,11 @@ char **argv;
     }
     if (optind != argc) { usage(); return 1; }
     if (!isatty(0) || !isatty(1)) {
-        fprintf(stderr, "top: run from an interactive terminal\n");
+        fprintf(stderr, "tmog: run from an interactive terminal\n");
         return 1;
     }
     if (!setup()) {
-        fprintf(stderr, "top: %s\n", error_text);
+        fprintf(stderr, "tmog: %s\n", error_text);
         return 1;
     }
     signal(SIGWINCH, on_signal);
@@ -953,7 +956,7 @@ char **argv;
         }
     }
     screen_stop();
-    if (result) fprintf(stderr, "top: %s\n", error_text);
+    if (result) fprintf(stderr, "tmog: %s\n", error_text);
     close(kmem);
     close(mem);
     if (swapfd >= 0) close(swapfd);

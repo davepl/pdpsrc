@@ -1,6 +1,8 @@
 /*
  * sudo for 2.11BSD - run a command as another user, as /etc/sudoers allows.
  *
+ * Dave Plummer 2023, 2026 (w/assistance)
+ * 
  * Install owned by root with mode 4755.  The policy language, the
  * options and the limits are described in sudo(8) and sudoers(5).
  *
@@ -36,15 +38,24 @@
 #define MODE_KILL	5	/* -k alone */
 #define MODE_REMOVE	6	/* -K */
 
-#define TS_MAGIC	0x53554431L
+#define TS_MAGIC	0x53554432L
 
 struct ts_rec {
 	long	magic;
 	long	uid;
+	long	auth;		/* whose password was given */
 	long	dev;		/* terminal, or -1 for a per-user ticket */
 	long	boot;		/* boot time when written */
 	long	when;
 };
+
+/* Resource limits lifted while sudo works; see limits_lift(). */
+#define NLIMITS	5
+static int lim_res[NLIMITS] = {
+	RLIMIT_CORE, RLIMIT_CPU, RLIMIT_FSIZE, RLIMIT_DATA, RLIMIT_STACK
+};
+static struct rlimit lim_old[NLIMITS];
+static char lim_have[NLIMITS];
 
 extern char **environ;
 extern struct stat *match_cmnd_st;
@@ -71,7 +82,6 @@ static int cmnd_found;
 static struct stat cmnd_st;
 static char **new_argv;
 
-static struct rlimit corelimit, fsizelimit;
 static int oldmask;
 
 static void
@@ -180,6 +190,42 @@ sanitize_fds()
 			_exit(1);
 }
 
+/*
+ * A limit the caller set must not be able to stop sudo part-way: cut a
+ * log record short, or end the process between checking a password and
+ * recording the result.  Lift the limits for sudo itself; the command
+ * gets the caller's back.  The core limit goes to zero instead, so that
+ * no core file can hold password hashes.
+ */
+static void
+limits_lift()
+{
+	struct rlimit lim;
+	int i;
+
+	for (i = 0; i < NLIMITS; i++) {
+		if (getrlimit(lim_res[i], &lim_old[i]) < 0)
+			continue;
+		lim_have[i] = 1;
+		lim = lim_old[i];
+		if (lim_res[i] == RLIMIT_CORE)
+			lim.rlim_cur = 0;
+		else
+			lim.rlim_cur = lim.rlim_max = RLIM_INFINITY;
+		setrlimit(lim_res[i], &lim);
+	}
+}
+
+static void
+limits_restore()
+{
+	int i;
+
+	for (i = 0; i < NLIMITS; i++)
+		if (lim_have[i])
+			setrlimit(lim_res[i], &lim_old[i]);
+}
+
 /* Find the controlling terminal and its name. */
 static void
 tty_init()
@@ -238,7 +284,7 @@ emit(pri, text)
 int pri;
 char *text;
 {
-	char head[80], *ct, *p;
+	char head[80], *ct, *p, *rec;
 	struct sbuf sb;
 	long now;
 	int fd, len, first, n;
@@ -280,10 +326,17 @@ char *text;
 	sb_puts(&sb, " : ");
 	sb_putlog(&sb, user.name);
 	sb_puts(&sb, " : ");
-	flock(fd, LOCK_EX);
-	write(fd, head, strlen(head));
-	write(fd, text, strlen(text));
-	write(fd, "\n", 1);
+	/*
+	 * One write in append mode puts the record down whole.  No lock is
+	 * taken: a caller who stopped sudo while it held one would hang
+	 * everyone else's sudo behind it.
+	 */
+	rec = emalloc((unsigned)(strlen(head) + strlen(text) + 2));
+	strcpy(rec, head);
+	strcat(rec, text);
+	strcat(rec, "\n");
+	write(fd, rec, strlen(rec));
+	free(rec);
 	close(fd);
 }
 
@@ -338,6 +391,21 @@ char *what;
 }
 
 /* ---- password timestamps ---- */
+
+/*
+ * Whose password the policy asks for: the caller's own, root's or the
+ * target's.  A ticket records it and vouches for that account alone, so
+ * that under targetpw one target's password does not open the others.
+ */
+static long
+auth_uid()
+{
+	if (def.rootpw)
+		return 0L;
+	if (def.targetpw)
+		return (long)runas.uid;
+	return (long)user.uid;
+}
 
 /* Name of a file in the timestamp directory: prefix.uid[.dev] */
 static void
@@ -421,7 +489,7 @@ ts_valid()
 		n = read(fd, (char *)&rec, sizeof(rec));
 	close(fd);
 	if (n != sizeof(rec) || rec.magic != TS_MAGIC ||
-	    rec.uid != (long)user.uid)
+	    rec.uid != (long)user.uid || rec.auth != auth_uid())
 		return 0;
 	if (rec.dev != (def.tty_tickets ? tty_dev : -1L))
 		return 0;
@@ -453,6 +521,7 @@ ts_update()
 	}
 	rec.magic = TS_MAGIC;
 	rec.uid = (long)user.uid;
+	rec.auth = auth_uid();
 	rec.dev = def.tty_tickets ? tty_dev : -1L;
 	rec.boot = sys_boottime();
 	time(&rec.when);
@@ -574,8 +643,9 @@ int sig;
 }
 
 /*
- * Read a password without echo.  Returns its length, or -1 at end of
- * input.  An overlong entry is read to its end and can never match.
+ * Read a password without echo.  Returns its length, -1 at end of
+ * input, or -2 for an overlong entry, which is read to its end and
+ * must be counted as wrong.
  */
 static int
 read_password(prompt, buf)
@@ -623,9 +693,7 @@ char *prompt, *buf;
 		return -1;
 	if (toolong) {
 		wipe(buf, MAXPASS);
-		buf[0] = 1;		/* cannot be typed, cannot match */
-		buf[1] = 0;
-		return 1;
+		return -2;
 	}
 	return len;
 }
@@ -775,13 +843,27 @@ authenticate()
 	fails = 0;
 	for (tries = 0; tries < def.passwd_tries; tries++) {
 		n = read_password(prompt, pass);
-		if (n < 0)
+		if (n == -1)
 			break;
-		ok = check_password(pass, who->passwd);
+		ok = n >= 0 && check_password(pass, who->passwd);
 		wipe(pass, sizeof(pass));
-		if (ok)
+		if (ok) {
+			if (who == &rootid)
+				wipe(rootid.passwd, (unsigned)strlen(rootid.passwd));
 			return;
+		}
 		fails++;
+		/*
+		 * Each wrong password is logged at once, with the count so
+		 * far, before the caller is told anything.  Left until the
+		 * tries ran out, the record would never be made for a caller
+		 * who interrupts sudo first, and guessing would go unseen.
+		 */
+		sb_init(&sb, msg, sizeof(msg));
+		sb_putl(&sb, (long)fails);
+		sb_puts(&sb, fails == 1 ? " incorrect password attempt" :
+		    " incorrect password attempts");
+		log_event(LOG_ALERT, msg);
 		sleep(2);
 		if (tries + 1 < def.passwd_tries) {
 			write(pw_out, def.badpass, strlen(def.badpass));
@@ -793,11 +875,6 @@ authenticate()
 		log_event(LOG_ALERT, "a password is required");
 		fatal("a password is required");
 	}
-	sb_init(&sb, msg, sizeof(msg));
-	sb_putl(&sb, (long)fails);
-	sb_puts(&sb, fails == 1 ? " incorrect password attempt" :
-	    " incorrect password attempts");
-	log_event(LOG_ALERT, msg);
 	fatal(msg);
 }
 
@@ -857,7 +934,12 @@ char *name;
 	}
 }
 
-/* Join words with single spaces.  With quote set, make them safe for sh -c. */
+/*
+ * Join words with single spaces.  With quote set, make them safe for
+ * sh -c by putting a backslash before anything a shell might act on.
+ * A slash is never special and is left bare: neither sh nor csh here
+ * can find a command whose name has a quoted slash in it.
+ */
 static char *
 join_args(av, quote)
 char **av;
@@ -877,7 +959,7 @@ int quote;
 			*p++ = ' ';
 		for (s = av[i]; *s; s++) {
 			if (quote && !ISALNUM(*s) && *s != '_' && *s != '-' &&
-			    *s != '$')
+			    *s != '$' && *s != '/')
 				*p++ = '\\';
 			*p++ = *s;
 		}
@@ -946,6 +1028,37 @@ become()
 		fatal("root privilege could be regained; refusing to continue");
 }
 
+/*
+ * SUDO_COMMAND repeats the arguments, and exec takes only so much for
+ * arguments and environment together: NCARGS, 5120 bytes on 2.11BSD.
+ * A command line that runs without sudo should run with it, so
+ * SUDO_COMMAND gives way.  It is cut to what there is room for, though
+ * never to less than the command's path.
+ */
+static void
+trim_sudo_command(envp, path)
+char **envp, *path;
+{
+	char **p, *v;
+	long room, len;
+
+	if ((room = sys_argmax()) <= 0L)
+		return;
+	/* running a script adds its interpreter and the path once more */
+	room -= (long)strlen(path) + 80L;
+	for (p = new_argv; *p; p++)
+		room -= (long)strlen(*p) + 1L;
+	for (p = envp; *p; p++)
+		room -= (long)strlen(*p) + 1L;
+	if (room >= 0L || (v = env_get(envp, "SUDO_COMMAND")) == 0)
+		return;
+	len = (long)strlen(v) + room;
+	if (len < (long)strlen(path))
+		len = (long)strlen(path);
+	if (len < (long)strlen(v))
+		v[(int)len] = 0;
+}
+
 static void
 run_command(path)
 char *path;
@@ -960,6 +1073,7 @@ char *path;
 		strcat(full, cmnd_args);
 	}
 	envp = env_build(user_env, &user, &runas, full);
+	trim_sudo_command(envp, path);
 
 	wipe(user.passwd, (unsigned)strlen(user.passwd));
 	if (runas.passwd)
@@ -967,8 +1081,7 @@ char *path;
 	endpwent();
 	endgrent();
 	close_extra();
-	setrlimit(RLIMIT_CORE, &corelimit);
-	setrlimit(RLIMIT_FSIZE, &fsizelimit);
+	limits_restore();
 	umask(def.umask == 0777 ? oldmask : (oldmask | def.umask));
 
 	become();
@@ -976,6 +1089,7 @@ char *path;
 		fprintf(stderr, "sudo: cannot change directory to %s: %s\n",
 		    runas.dir, strerror(errno));
 
+	errno = 0;
 	execve(path, new_argv, envp);
 	if (errno == ENOEXEC) {
 		/* a script with no interpreter line: hand it to the shell */
@@ -987,9 +1101,15 @@ char *path;
 		for (n = 1; new_argv[n]; n++)
 			av[n + 1] = new_argv[n];
 		av[n + 1] = 0;
+		errno = 0;
 		execve(PATH_BSHELL, av, envp);
 	}
-	fprintf(stderr, "sudo: unable to execute %s: %s\n", path, strerror(errno));
+	/*
+	 * The 2.11BSD kernel refuses an over-long argument list by coming
+	 * back from exec with no error number at all.
+	 */
+	fprintf(stderr, "sudo: unable to execute %s: %s\n", path,
+	    errno ? strerror(errno) : "argument list too long");
 	exit(1);
 }
 
@@ -1000,7 +1120,6 @@ char **argv;
 {
 	struct lookup res;
 	struct passwd *pw;
-	struct rlimit lim;
 	char hostbuf[256], *p, *arg, *tz;
 	long now;
 	int i, c, n, need_pw, have_cmd;
@@ -1008,10 +1127,7 @@ char **argv;
 
 	/* 1. Tidy the process before anything can go wrong. */
 	sanitize_fds();
-	getrlimit(RLIMIT_CORE, &corelimit);
-	lim.rlim_cur = 0;
-	lim.rlim_max = corelimit.rlim_max;
-	setrlimit(RLIMIT_CORE, &lim);		/* no core file with hashes in it */
+	limits_lift();
 	oldmask = umask(077);
 
 	/* The C library must not act on the caller's variables: keep a safe TZ only. */
@@ -1103,14 +1219,6 @@ char **argv;
 	/* 3. Everything from here on needs root. */
 	if (geteuid() != 0)
 		fatal("must be owned by root and have the setuid bit set (mode 4755)");
-
-	/*
-	 * A caller's file size limit must not be able to cut a log record
-	 * short.  Lift it for sudo itself; the command gets it back.
-	 */
-	getrlimit(RLIMIT_FSIZE, &fsizelimit);
-	lim.rlim_cur = lim.rlim_max = RLIM_INFINITY;
-	setrlimit(RLIMIT_FSIZE, &lim);
 
 	/* 4. Who is asking, from where. */
 	if ((pw = getpwuid(getuid())) == 0)

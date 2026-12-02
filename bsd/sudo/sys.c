@@ -65,6 +65,17 @@ sys_boottime()
 #endif
 }
 
+/* Bytes exec accepts for arguments and environment together, or 0 if unknown. */
+long
+sys_argmax()
+{
+#ifdef NCARGS
+	return (long)NCARGS;
+#else
+	return 0L;
+#endif
+}
+
 /* Name of a character device under /dev, or 0. */
 char *
 sys_devname(dev)

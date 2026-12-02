@@ -270,7 +270,7 @@ log_fatalx_unit(const char *unit, const char *msg)
  * usable file an error is reported by its number, which native/tmux.msg in
  * the source tree maps back to its text.
  */
-#define TMUX_MSG_DEFAULT "/usr/local/lib/tmux.msg"
+#define TMUX_MSG_DEFAULT "/usr/lib/tmux.msg"
 #define TMUX_MSG_NAME "tmux.msg"
 #define TMUX_MSG_HEAD 17	/* "tmuxmsg ", eight stamp digits, newline */
 

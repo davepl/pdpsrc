@@ -2,7 +2,7 @@
 # Modern development host: no terminal or extra libraries are needed.
 set -eu
 cd "$(dirname "$0")"
-testdir=$(mktemp -d "${TMPDIR:-/tmp}/pdpsrc-top-tests.XXXXXX")
+testdir=$(mktemp -d "${TMPDIR:-/tmp}/pdpsrc-tmog-tests.XXXXXX")
 trap 'test_status=$?; rm -rf "$testdir"; exit "$test_status"' 0
 trap 'exit 1' HUP INT TERM
 
@@ -23,7 +23,7 @@ extract_helper()
         found { print }
         found && /^}$/ { closed = 1; exit }
         END { if (!closed) exit 1 }
-    ' ../top.c > "$testdir/$2"
+    ' ../tmog.c > "$testdir/$2"
 }
 extract_helper fixed fixed-under-test.h
 extract_helper header_text header-under-test.h
@@ -32,7 +32,7 @@ awk '
     found { print }
     found && /line_finish\(&row_text\);/ { closed = 1; exit }
     END { if (!closed) exit 1 }
-' ../top.c > "$testdir/row-block.h"
+' ../tmog.c > "$testdir/row-block.h"
 
 for test in fixed format row header
 do
@@ -41,4 +41,4 @@ do
         "$test-test.c" -o "$testdir/$test-test"
     "$testdir/$test-test"
 done
-echo "all host top tests passed"
+echo "all host tmog tests passed"

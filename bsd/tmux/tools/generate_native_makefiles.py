@@ -93,7 +93,9 @@ def native_makefile(groups, all_objects, profile, flags):
     text += 'PROFILE=' + profile + '\nPROG=' + program + '\n'
     text += 'LINK_SCRIPT=../native/link-' + profile + '.sh\n'
     text += 'CC=' + CC + '\nCFLAGS=' + flags + '\n'
-    text += 'GROUPS=' + ' '.join(name for name, _ in groups) + '\n\n'
+    text += 'GROUPS=' + ' '.join(name for name, _ in groups) + '\n'
+    # /usr/local/bin is not on 2.11BSD's default login path; /usr/bin is.
+    text += 'DESTDIR=\nBINDIR=/usr/bin\nLIBDIR=/usr/lib\nMANDIR=/usr/man/cat1\nMANROFF=/usr/man/manroff\n\n'
     text += 'all: ${PROG}\n\n'
     text += '../tools/cc211:\n\tcd ../tools && make cc211\n\n'
     text += '../tools/ld211: ../tools/cc211\n\tcd ../tools && make ld211\n\n'
@@ -111,26 +113,39 @@ def native_makefile(groups, all_objects, profile, flags):
         text += name + ': ../tools/cc211\n'
         text += ('\tmake -f ../native-mk/' + name + '.mk CC="${CC}" '
                  'CFLAGS="${CFLAGS}" all sizes\n\n')
-    # The executable reads its error text from tmux.msg beside it.
+    # The executable reads its error text from tmux.msg beside it. The manual
+    # page is formatted here so that install has nothing left to build.
     text += ('${PROG}: FORCE ../tools/ld211\n'
              '\tmake -f ../Makefile.211bsd objects\n'
              '\t/bin/sh ${LINK_SCRIPT}\n'
              '\tcp ../native/tmux.msg tmux.msg\n'
+             '\t${MANROFF} ../native/tmux.1 > tmux.0\n'
              '\tsize ${PROG}\n\n')
+    # install copies what an earlier make built and never rebuilds, so it
+    # can run as root without compiling as root. The message file goes
+    # where the executable looks when it is started by bare name.
+    text += ('install:\n'
+             '\t@test -f ${PROG} -a -f tmux.msg -a -f tmux.0 || '
+             '{ echo "${PROG} is not built: run make first"; exit 1; }\n'
+             '\tinstall -c -s -m 755 ${PROG} ${DESTDIR}${BINDIR}/${PROG}\n'
+             '\tinstall -c -m 444 tmux.msg ${DESTDIR}${LIBDIR}/tmux.msg\n'
+             '\tinstall -c -m 444 tmux.0 ${DESTDIR}${MANDIR}/tmux.0\n\n')
     # Remove both profiles' known objects in bounded commands. In particular,
     # do not pass a full wildcard expansion to an old exec with limited argv.
     text += 'clean-objects:\n'
     for _, objects in chunks(all_objects):
         text += '\trm -f ' + ' '.join(objects) + '\n'
-    text += '\nclean: clean-objects\n\trm -f ${PROG}\n\nFORCE:\n'
+    text += '\nclean: clean-objects\n\trm -f ${PROG} tmux.0\n\nFORCE:\n'
     return text
 
 
 def root_makefile():
-    text = GENERATED + '\n'
-    for target in ['all', 'objects', 'sizes', 'G01', 'clean-objects', 'clean']:
+    text = GENERATED + '\nDESTDIR=\n'
+    for target in ['all', 'objects', 'sizes', 'G01', 'install', 'clean-objects', 'clean']:
         text += '\n' + target + ':\n'
-        text += '\tcd upstream && make -f ../Makefile.211bsd ' + target + '\n'
+        text += '\tcd upstream && make -f ../Makefile.211bsd ' + target
+        # The native make does not hand command-line macros to a sub-make.
+        text += ' DESTDIR=${DESTDIR}\n' if target == 'install' else '\n'
     return text
 
 

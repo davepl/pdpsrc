@@ -1826,6 +1826,7 @@ RB_PROTOTYPE(environ, environ_entry, entry, environ_cmp);
     defined(PDP11_UNIT_cmd_respawn_window) || \
     defined(PDP11_UNIT_cmd_split_window) || \
     defined(PDP11_UNIT_environ) || \
+    defined(PDP11_UNIT_server_client) || \
     defined(PDP11_UNIT_session) || \
     defined(PDP11_UNIT_tmux)
 void	environ_init(struct environ *);
@@ -4156,6 +4157,7 @@ char	*status_replace(struct client *, const char *, time_t);
     defined(PDP11_UNIT_cmd_display_message) || \
     defined(PDP11_UNIT_cmd_select_prompt) || \
     defined(PDP11_UNIT_key_bindings) || \
+    defined(PDP11_UNIT_server_client) || \
     defined(PDP11_UNIT_server_window) || \
     defined(PDP11_UNIT_status) || \
     defined(PDP11_UNIT_window_copy)
@@ -5918,6 +5920,7 @@ struct session	*session_find(const char *);
 #endif
 
 #if defined(PDP11_UNIT_cmd_new_session) || \
+    defined(PDP11_UNIT_server_client) || \
     defined(PDP11_UNIT_session)
 struct session	*session_create(const char *, const char *, const char *,
 		     struct environ *, struct termios *, int, u_int, u_int,

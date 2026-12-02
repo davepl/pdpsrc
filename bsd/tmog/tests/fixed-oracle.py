@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 here = Path(__file__).resolve().parent
-source = (here.parent / "top.c").read_text()
+source = (here.parent / "tmog.c").read_text()
 start = source.index("static char *\nfixed(buf, value, scale, digits)")
 end = source.index("\n}\n", start) + 3
 helper = source[start:end]
@@ -72,7 +72,7 @@ int main(void)
     return 0;
 }
 '''.replace("HELPER", helper)
-with tempfile.TemporaryDirectory(prefix="top-fixed-oracle-") as temp:
+with tempfile.TemporaryDirectory(prefix="tmog-fixed-oracle-") as temp:
     temp = Path(temp)
     (temp / "test.c").write_text(test)
     subprocess.run(["cc", "-std=gnu89", "-Wno-deprecated-non-prototype",

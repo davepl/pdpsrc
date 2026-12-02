@@ -308,6 +308,24 @@ for pat, s, path, want in [
          ["glob", pat, s] + (["path"] if path else []), "match\n" if want else "no\n")
 
 
+# A wildcard standing for a whole component must not take "", "." or "..":
+# each would make the rule cover a file outside the directories it names.
+W = fixture("wildpath", "dave ALL = /home/*/bin/tool, /usr/??/ls, /opt/[a-z.]*/run\n")
+check(W, "dave:100:10", "h", ROOT, ["/home/dave/bin/tool"], "allow listed", "a star for one directory")
+check(W, "dave:100:10", "h", ROOT, ["/home/../bin/tool"], "unspec listed", "a star does not take ..")
+check(W, "dave:100:10", "h", ROOT, ["/home/./bin/tool"], "unspec listed", "a star does not take .")
+check(W, "dave:100:10", "h", ROOT, ["/home//bin/tool"], "unspec listed", "a star does not take nothing")
+check(W, "dave:100:10", "h", ROOT, ["/home/dave/bin/../bin/tool"], "unspec listed",
+      "no .. anywhere in a path matched by wildcard")
+check(W, "dave:100:10", "h", ROOT, ["/usr/xx/ls"], "allow listed", "question marks for one directory")
+check(W, "dave:100:10", "h", ROOT, ["/usr/../ls"], "unspec listed", "question marks do not take ..")
+check(W, "dave:100:10", "h", ROOT, ["/opt/pkg/run"], "allow listed", "a bracket and a star")
+check(W, "dave:100:10", "h", ROOT, ["/opt/../run"], "unspec listed", "a bracket does not take ..")
+check(W, "dave:100:10", "h", ROOT, ["/opt/.hidden/run"], "allow listed", "a name that only begins with a dot")
+check(W, "dave:100:10", "h", ROOT, ["/opt/..x/run"], "allow listed", "a name that only begins with two dots")
+check(W, "dave:100:10", "h", ROOT, ["home/dave/bin/tool"], "unspec listed", "a relative path matches no wildcard")
+
+
 def expand(s, d):
     return s.replace("@DIR@", d)
 

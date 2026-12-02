@@ -259,6 +259,33 @@ char *s;
 	return p ? p + 1 : s;
 }
 
+/*
+ * True if a path is absolute and has no empty, "." or ".." component,
+ * so that it names the file it appears to name.  Only such a path may
+ * match a wildcard.  A star standing for one directory would otherwise
+ * take ".." as well, and a rule written for bin/tool in each directory
+ * under /home would also cover /bin/tool.
+ */
+static int
+path_plain(s)
+char *s;
+{
+	if (*s != '/')
+		return 0;
+	while (*s) {
+		s++;			/* past the slash */
+		if (*s == '/' || *s == 0)
+			return 0;
+		if (s[0] == '.' && (s[1] == '/' || s[1] == 0))
+			return 0;
+		if (s[0] == '.' && s[1] == '.' && (s[2] == '/' || s[2] == 0))
+			return 0;
+		while (*s && *s != '/')
+			s++;
+	}
+	return 1;
+}
+
 /* Does one sudoers command entry cover this command and argument string? */
 static int
 cmnd_leaf(m, cmnd, args)
@@ -277,7 +304,7 @@ char *cmnd, *args;
 		    strchr(cmnd + len, '/') != 0)
 			return 0;
 	} else if (has_meta(spec)) {
-		if (!glob_match(spec, cmnd, 1))
+		if (!path_plain(cmnd) || !glob_match(spec, cmnd, 1))
 			return 0;
 	} else if (strcmp(spec, cmnd) != 0) {
 		/*

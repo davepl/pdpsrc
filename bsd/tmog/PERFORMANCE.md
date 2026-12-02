@@ -1,5 +1,12 @@
 # Native size, memory, and timing comparison
 
+The program measured here was called `top` at the time. It was renamed
+`tmog` on 2026-12-02 so that it no longer shares a name with the system's
+`/usr/ucb/top`. The sizes and timings below are those of the build measured
+then, and the raw logs, series scripts and build notes are kept as recorded:
+they show this program as `./top`, `./final/top` and `./pr13/top`, built
+from `top.c` in `bsd/top`.
+
 The selected build is **34,594 bytes, 11.1% smaller than `/usr/ucb/top`**.
 It uses **60.9% less CPU for 3,000 forced refresh requests** and **36.1%
 less observed data plus stack** than the reference in the matched trials.
@@ -31,7 +38,7 @@ Instruction text is 13.8% smaller than the reference.
 All file comparisons use stripped executables. The original pdpsrc binary
 was 53,772 bytes with symbols, or 38,238 bytes after stripping a preserved
 copy; its unadjusted size was not a fair comparison with the stripped system
-program. `make` retains `top.debug` separately. Symbols are not part of the
+program. `make` retains `tmog.debug` separately. Symbols are not part of the
 running process's data-space allocation.
 
 [Build identities and hashes](tests/bench/results/minerva-pl481-iteration/build.txt)

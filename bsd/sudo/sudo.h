@@ -213,7 +213,7 @@ char	*secure_reason();
 
 /* sys.c */
 int	sys_ttydev();
-long	sys_boottime();
+long	sys_boottime(), sys_argmax();
 char	*sys_devname();
 
 #endif /* SUDO_H */

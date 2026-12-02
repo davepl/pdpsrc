@@ -97,5 +97,5 @@ native `size` reports.
 The message file carries a stamp, and `native/xstr.c` carries the same stamp
 for the executable. `tmux.msg` must be installed with the executable it was
 generated with: beside it (the makefile copies it there), or at the path in
-`TMUX_MSGFILE`, or as `/usr/local/lib/tmux.msg`. A missing or mismatched file
+`TMUX_MSGFILE`, or as `/usr/lib/tmux.msg`. A missing or mismatched file
 is not fatal; errors are then reported by number.

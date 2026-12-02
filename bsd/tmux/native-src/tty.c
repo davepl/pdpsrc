@@ -456,7 +456,7 @@ tty_pututf8(struct tty *tty, const struct grid_utf8 *gu)
 void
 tty_set_title(struct tty *tty, const char *title)
 {
-	if (strstr(tty->termname, "xterm") == NULL &&
+	if (strstr(tty->termname, (&xstr[2534])) == NULL &&
 	    strstr(tty->termname, "rxvt") == NULL &&
 	    strcmp(tty->termname, (&xstr[2056])) != 0)
 		return;

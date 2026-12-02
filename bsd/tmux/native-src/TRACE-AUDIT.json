@@ -912,7 +912,7 @@
       "preserved_declarations": []
     },
     "log.c": {
-      "source_sha256": "39da84a65907feb31df301f9d975d37ef5c3a0b7b9bab558879aec8b03af91da",
+      "source_sha256": "e32d19e0c5573d2b78d793336213660877eb36c75fc1ef86025eae51c79c2242",
       "removed_calls": [],
       "preserved_declarations": [
         {
@@ -1023,10 +1023,10 @@
       "preserved_declarations": []
     },
     "server-client.c": {
-      "source_sha256": "cfb18c75bdea564ceec64a6fef7f461024149a61d4163f99ca21ec3264a2cca0",
+      "source_sha256": "ba947e329f186e9acd74cf989e1a4665525b6d6526261258b034d384e5d75381",
       "removed_calls": [
         {
-          "line": 98,
+          "line": 102,
           "name": "log_debug",
           "literal_payload_bytes": 13,
           "literal_tokens": 1,
@@ -1034,7 +1034,7 @@
           "hazards": []
         },
         {
-          "line": 111,
+          "line": 115,
           "name": "log_debug",
           "literal_payload_bytes": 14,
           "literal_tokens": 1,
@@ -1042,7 +1042,7 @@
           "hazards": []
         },
         {
-          "line": 560,
+          "line": 625,
           "name": "log_debug",
           "literal_payload_bytes": 21,
           "literal_tokens": 1,
@@ -1195,7 +1195,7 @@
       "preserved_declarations": []
     },
     "tty-term.c": {
-      "source_sha256": "c3caba1daccc6821ec5e5f715cd9f2c638311826bb777bdebd8394ac413dd402",
+      "source_sha256": "e32a105fd7cdd5c65ef49be26bec7234f56b2f3d2568d63d27c06d9a61efb3e4",
       "removed_calls": [
         {
           "line": 314,

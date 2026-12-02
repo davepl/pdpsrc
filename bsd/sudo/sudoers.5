@@ -1,5 +1,5 @@
 .\" sudoers.5 - written with the -man macros that 2.11BSD's nroff has.
-.TH SUDOERS 5 "November 28, 2026"
+.TH SUDOERS 5 "December 2, 2026"
 .UC 2
 .SH NAME
 sudoers \- policy file for sudo
@@ -112,6 +112,11 @@ match as in the shell and never match a
 so
 .I /usr/bin/*
 covers that directory only.
+Nor does a wildcard match a path the user wrote with an empty,
+``.'' or ``..'' component:
+.I /home/*/bin/tool
+does not cover
+.IR /home/../bin/tool .
 In the arguments the same wildcards match any characters, spaces and
 slashes included.
 A backslash makes the next character ordinary.
@@ -211,6 +216,7 @@ On: ask for root's password instead of the invoking user's.
 .B targetpw
 Flag, off.
 On: ask for the target user's password.
+A timestamp then serves for that target only.
 .TP
 .B requiretty
 Flag, off.

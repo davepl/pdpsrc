@@ -1,13 +1,14 @@
 # Measuring a process monitor on a PDP-11
 
-`topbench.c` runs an unchanged `top` executable in a native pseudo-terminal
+`topbench.c` runs an unchanged process monitor (`tmog`, the system's `top`,
+or an earlier build of either) in a native pseudo-terminal
 and measures it from a separate parent process. Compile and run the observer
 on the **same 2.11BSD machine** as every program being compared:
 
 ```sh
 make
 TOPBENCH_REFRESHES=3000 ./topbench 300 /usr/ucb/top -s1
-TOPBENCH_REFRESHES=3000 ./topbench 300 /path/to/new-top -s1
+TOPBENCH_REFRESHES=3000 ./topbench 300 /path/to/tmog -s1
 ```
 
 Run as root: the observer reads the kernel process table through `/dev/kmem`,
@@ -16,8 +17,8 @@ or changed in the system configuration. The observer opens a free PTY, starts
 the selected executable, drains its output locally, sends `q` when the fixed
 request count or timed duration finishes, and reaps it. A child that exceeds
 the deadline gets five seconds before termination. Ctrl-C also terminates
-the child. The duration/deadline is 3 to 600 seconds; top arguments following
-the executable are passed through unchanged. A saved earlier AI build can
+the child. The duration/deadline is 3 to 600 seconds; arguments following
+the executable are passed to it unchanged. A saved earlier AI build can
 be included as a third candidate using the same protocol.
 
 The terminal starts with ordinary login settings, including newline and tab
@@ -100,7 +101,7 @@ updates from each program:
 
 ```sh
 TOPBENCH_REFRESHES=3000 ./topbench 300 /usr/ucb/top -s1
-TOPBENCH_REFRESHES=3000 ./topbench 300 /path/to/new-top -s1
+TOPBENCH_REFRESHES=3000 ./topbench 300 /path/to/tmog -s1
 ```
 
 Warm each executable once, then collect **five interleaved trials of 3000
@@ -166,7 +167,7 @@ comparison, and default startup remains a separate measurement.
 
    ```sh
    ./topbench 3 /usr/ucb/top -s1
-   ./topbench 3 /path/to/new-top -s1
+   ./topbench 3 /path/to/tmog -s1
    ```
 
    Use `startup_us` from these runs, not their highly quantized CPU totals.
@@ -203,3 +204,11 @@ Keep raw logs next to any published summary so others can check the analysis.
 The system reference in this comparison is installed as `/usr/ucb/top`; its
 source credits Digby Tarvin and later contributors. The directory name alone
 does not establish UCB authorship.
+
+## Names in the recorded results
+
+The files under `results/` were recorded while this program was still called
+`top`, before it was renamed `tmog`. They are kept as recorded, so they show
+it as `./top`, `./final/top` or `./pr13/top`, next to the system's
+`/usr/ucb/top`. The observer keeps the name `topbench`: it measures any
+monitor of this kind, and the results identify it by the hash of its source.

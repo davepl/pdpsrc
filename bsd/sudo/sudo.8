@@ -1,5 +1,5 @@
 .\" sudo.8 - written with the -man macros that 2.11BSD's nroff has.
-.TH SUDO 8 "November 28, 2026"
+.TH SUDO 8 "December 2, 2026"
 .UC 2
 .SH NAME
 sudo \- run a command as another user
@@ -200,6 +200,13 @@ it, not whatever the standard descriptors point at.
 A timestamp is ignored if it is older than the timeout, dated in the
 future, written before the system was last booted, or not a plain file
 owned by root.
+It records whose password was given, and is ignored when the policy now
+asks for another account's (see
+.B rootpw
+and
+.B targetpw
+in
+.IR sudoers (5)).
 .SH ENVIRONMENT
 The command does not inherit the caller's environment.
 It is given:
@@ -219,6 +226,10 @@ the invoking user's name, user ID and group ID.
 .TP
 SUDO_COMMAND
 the full path of the command and its arguments.
+It is cut short when the arguments are so long that a second copy of
+them would not fit in what
+.IR execve (2)
+accepts, so that a long command line still runs.
 .PP
 Variables named by the policy's
 .I env_keep
@@ -244,6 +255,8 @@ for a command that ran,
 for a refusal.
 The record names the user, terminal, working directory, target user and
 full command line.
+Each wrong password is recorded as it is given, with the count so far,
+before the user is told of it.
 Characters that are not printable ASCII are written as
 .BI # ooo
 in octal, so an argument cannot forge a record.

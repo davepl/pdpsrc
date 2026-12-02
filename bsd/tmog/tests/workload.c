@@ -1,5 +1,5 @@
 /*
- * A bounded, opt-in native workload for top's process-state tests.
+ * A bounded, opt-in native workload for tmog's process-state tests.
  * No files or unrelated processes are changed. The parent retains every
  * direct child's PID until cleanup, so an exited child's PID cannot be
  * reused before we signal/reap it. One zombie is intentional until then.
@@ -101,13 +101,13 @@ char **argv;
 
     seconds = 30;
     if (argc > 2) {
-        fprintf(stderr, "usage: top-workload [seconds: 5..300]\n");
+        fprintf(stderr, "usage: tmog-workload [seconds: 5..300]\n");
         return 1;
     }
     if (argc == 2) {
         requested = strtol(argv[1], &end, 10);
         if (!*argv[1] || *end || requested < 5 || requested > 300) {
-            fprintf(stderr, "usage: top-workload [seconds: 5..300]\n");
+            fprintf(stderr, "usage: tmog-workload [seconds: 5..300]\n");
             return 1;
         }
         seconds = requested;
@@ -123,12 +123,12 @@ char **argv;
     result = 0;
     for (i = 0; i < CHILDREN && !finishing; i++) {
         pid = fork();
-        if (pid < 0) { perror("top-workload: fork"); result = 1; break; }
+        if (pid < 0) { perror("tmog-workload: fork"); result = 1; break; }
         if (pid == 0) child(i, seconds);
         children[created++] = pid;
     }
     if (created == CHILDREN && !finishing) {
-        printf("top-workload: parent %d, %d sleeping children\n",
+        printf("tmog-workload: parent %d, %d sleeping children\n",
             (int)getpid(), IDLE_CHILDREN);
         printf("stopped PID %d; zombie PID %d; churn manager PID %d\n",
             (int)children[STOPPED_CHILD], (int)children[ZOMBIE_CHILD],
@@ -145,6 +145,6 @@ char **argv;
         }
     }
     cleanup();
-    printf("top-workload: cleaned up %d direct children\n", created);
+    printf("tmog-workload: cleaned up %d direct children\n", created);
     return result;
 }
