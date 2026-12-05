@@ -1,0 +1,41 @@
+name: Publish dpak binary
+
+on:
+  push:
+    tags:
+      - 'dpak-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing dpak-v tag to publish
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dpak-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - name: Verify and stage the signed native binary
+        run: |
+          python3 bsd/dpak/tools/stage-release.py "$TAG" release-assets
+          (cd release-assets && sha256sum -c SHA256SUMS)
+      - name: Publish release with binary and checksum
+        run: |
+          version="${TAG#dpak-v}"
+          gh release create "$TAG" release-assets/* --verify-tag \
+            --title "dpak $version for 2.11BSD" \
+            --notes "Native split-I/D PDP-11 executable. Download the binary and SHA256SUMS, verify the download, then transfer it to your PDP-11 in binary mode. Run chmod +x on the PDP-11 before executing it."

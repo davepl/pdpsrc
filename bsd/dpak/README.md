@@ -2,6 +2,22 @@
 
 Install prebuilt software on a PDP-11 running 2.11BSD with `dpak install sine`. The split-I/D client reads the catalog one line at a time and verifies package downloads before installing them under `/usr/local`.
 
+## GitHub release binaries
+
+Use [GitHub Releases](https://github.com/davepl/pdpsrc/releases) to download the
+versioned native 2.11BSD executable and its `SHA256SUMS`. Verify both on a
+modern computer with `shasum -a 256 -c SHA256SUMS`, transfer the executable in
+binary mode, and make it executable on the PDP-11.
+
+For maintainers: after the native build and signed catalog have been tested,
+commit the matching `repository/dpak`, `repository/dpak-VERSION.bin`,
+`repository/INDEX`, and `repository/INDEX.sig`. Tag that commit as
+`dpak-vVERSION` and push the tag. The release workflow checks the source
+version, catalog signature, executable format, and binary hash before
+publishing. It does not build or run the executable, so run `dpak --version`
+on 2.11BSD before tagging. To retry a failed publication, run the workflow
+manually with the existing tag; it will not overwrite an existing release.
+
 ## Bootstrap a PDP
 
 Choose either the prebuilt executable or the self-contained source script. Both install a native client with the same signing key. The FTP hostname is available on the local LAN. From elsewhere, use the GitHub release files over HTTPS and transfer them to the PDP in binary mode.
