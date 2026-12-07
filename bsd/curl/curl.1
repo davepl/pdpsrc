@@ -1,0 +1,91 @@
+.TH CURL 1 "December 2026" "curl 1.0" "User Commands"
+.SH NAME
+curl \- transfer a URL (HTTP or FTP)
+.SH SYNOPSIS
+.B curl
+[
+.B \-IOLfsv
+] [
+.BI \-o file
+] [
+.BI \-d data
+] [
+.BI \-H header
+] [
+.BI \-u user:pass
+] [
+.BI \-A agent
+] [
+.BI \-x proxy
+] [
+.BI \-m seconds
+]
+.I url
+.SH DESCRIPTION
+.B curl
+fetches the given URL and writes it to stdout or a file. HTTP and FTP
+are supported; HTTPS is not (there is no TLS on 2.11BSD), though an
+HTTP proxy may be used with
+.BR \-x .
+.SH OPTIONS
+.TP
+.BI \-o " file"
+Write output to
+.IR file ;
+.B \-
+means stdout (the default).
+.TP
+.B \-O
+Write output to a file named after the remote file.
+.TP
+.B \-I
+HTTP HEAD request; fetch headers only.
+.TP
+.BI \-d " data"
+Send
+.I data
+as the POST body
+(application/x-www-form-urlencoded).
+.TP
+.BI \-H " header"
+Add a custom request header (repeatable, up to 10).
+.TP
+.B \-L
+Follow up to 10 HTTP redirects (301, 302, 303, 307, 308).
+.TP
+.BI \-u " user:pass"
+Authentication credentials: HTTP Basic, or FTP login.
+Anonymous FTP login is used by default.
+.TP
+.BI \-A " agent"
+Custom User-Agent header.
+.TP
+.BI \-x " proxy"
+Route HTTP requests through an HTTP proxy, host[:port].
+.TP
+.BI \-m " seconds"
+Overall timeout in seconds.
+.TP
+.B \-f
+Exit with an error on HTTP status >= 400 instead of serving the body.
+.TP
+.B \-s
+Silent mode.
+.TP
+.B \-v
+Verbose: show the conversation on stderr.
+.SH EXIT STATUS
+Zero on success, otherwise a curl-style error code: 2 bad option,
+3 bad URL, 6 could not resolve host, 7 could not connect,
+8 malformed reply, 22 HTTP error with
+.BR \-f ,
+28 timed out.
+.SH EXAMPLES
+.TP
+curl http://pdp1144/hello.txt
+.TP
+curl \-O ftp://gatekeeper/pub/file.tar
+.TP
+curl \-d 'a=1&b=2' http://pdp1144/cgi-bin/form
+.SH SEE ALSO
+wget(1), ftp(1)
