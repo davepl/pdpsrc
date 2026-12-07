@@ -6,7 +6,7 @@
  *
  *  Source: https://github.com/AaronJackson/2.11BSDhttpd
  *  License: MIT License
- * 
+ *
  */
 
 #include <sys/types.h>
@@ -40,7 +40,9 @@
 #define HTTP_200 "HTTP/1.1 200 OK"
 #define HTTP_403 "HTTP/1.1 403 Forbidden"
 #define HTTP_404 "HTTP/1.1 404 Not Found"
+#define HTTP_400 "HTTP/1.1 400 Bad Request"
 #define HTTP_500 "HTTP/1.1 500 Internal Server Error"
+#define HTTP_501 "HTTP/1.1 501 Not Implemented"
 
 FILE *htlog;
 
@@ -51,10 +53,11 @@ struct stat *st;
 {
     /* stat the path. If there's an error, log it and terminate. */
     if (stat(path, st) != 0) {
-        if (errno & (ENOENT | ENOTDIR | EINVAL | ENAMETOOLONG)) {
+        if (errno == ENOENT || errno == ENOTDIR ||
+                errno == EINVAL || errno == ENAMETOOLONG) {
             fprintf(htlog, "404 %s\n", strerror(errno));
             printf("%s\r\n", HTTP_404);
-        } else if (errno & EACCES) {
+        } else if (errno == EACCES) {
             fprintf(htlog, "403 %s\n", strerror(errno));
             printf("%s\r\n", HTTP_403);
         } else {
@@ -67,6 +70,54 @@ struct stat *st;
     }
 }
 
+/* Decode %XX escapes in a URL in place. Returns 0 on success, -1 if a
+ * malformed escape was found. The decoded string is never longer than
+ * the input, so no extra buffer is needed. */
+int url_decode(url)
+char *url;
+{
+    char *in = url, *out = url;
+    int hi, lo;
+
+    while (*in) {
+        if (*in == '%') {
+            if (!((hi = in[1]) && (lo = in[2])))
+                return -1;
+
+            /* Convert the two hex digits to a value, -1 if invalid */
+            if (hi >= '0' && hi <= '9') hi -= '0';
+            else if (hi >= 'a' && hi <= 'f') hi -= 'a' - 10;
+            else if (hi >= 'A' && hi <= 'F') hi -= 'A' - 10;
+            else hi = -1;
+            if (lo >= '0' && lo <= '9') lo -= '0';
+            else if (lo >= 'a' && lo <= 'f') lo -= 'a' - 10;
+            else if (lo >= 'A' && lo <= 'F') lo -= 'A' - 10;
+            else lo = -1;
+
+            if (hi < 0 || lo < 0)
+                return -1;
+
+            *out++ = (hi << 4) | lo;
+            in += 3;
+        } else {
+            *out++ = *in++;
+        }
+    }
+    *out = '\0';
+    return 0;
+}
+
+/* Output an error response and terminate */
+void http_fail(status, logmsg)
+char *status, *logmsg;
+{
+    fprintf(htlog, "%s\n", logmsg);
+    printf("%s\r\nContent-Type: text/plain\r\n\r\n%s\r\n",
+            status, logmsg);
+    fclose(htlog);
+    exit(1);
+}
+
 int main(argc, argv)
 int argc;
 char *argv[];
@@ -74,7 +125,21 @@ char *argv[];
     char path[PATH_LEN];
     struct stat st;
     struct itimerval timeout;
-    
+
+    /* CGI environment. static, so it survives vfork() without the
+     * child touching the parent's stack. */
+    static char *envp[8];
+    static char env_method[24], env_len[32];
+    static char querybuf[PATH_LEN], env_qs[PATH_LEN + 14];
+
+    char method[8];
+    char *query = NULL;
+    char content_len[24];
+    int ishead = 0;
+
+    content_len[0] = '\0';
+    method[0] = '\0';
+
     /* Open log file, quit with HTTP 500 if there's an error */
     htlog = fopen(LOGFILE, "a");
     if (!htlog) {
@@ -129,7 +194,7 @@ char *argv[];
      * to set up a signal handler */
     setitimer(ITIMER_REAL, &timeout, 0);
 
-    /* Fill in path with GET/POST request */
+    /* Fill in path with request */
     {
         char line[PATH_LEN];
         char *lineptr;
@@ -143,19 +208,51 @@ char *argv[];
             if (strlen(line) == 0)
                 break;
 
-            /* Get the path from the GET or POST request */
+            /* Get the path from the request */
             if (strstr(line, "GET ") == line ||
-                strstr(line, "POST ") == line) {
+                strstr(line, "POST ") == line ||
+                strstr(line, "HEAD ") == line) {
 
                 fprintf(htlog, "\"%s\" ", line);
 
+                /* Remember the method for CGI and HEAD handling */
+                lineptr = strchr(line, ' ');
+                *lineptr++ = '\0';
+                strncpy(method, line, sizeof(method) - 1);
+                method[sizeof(method) - 1] = '\0';
+                ishead = !strcmp(method, "HEAD");
+
+                /* Strip the protocol version, if present. Use a scratch
+                 * pointer: lineptr must keep pointing at the path. */
+                {
+                    char *sp = strchr(lineptr, ' ');
+                    if (sp)
+                        *sp = '\0';
+                }
+
+                /* Split off any query string before decoding, so
+                 * escapes in it don't affect the file path */
+                if (query = strchr(lineptr, '?')) {
+                    *query++ = '\0';
+                    strncpy(querybuf, query, sizeof(querybuf) - 1);
+                    querybuf[sizeof(querybuf) - 1] = '\0';
+                    query = querybuf;
+                }
+
+                if (url_decode(lineptr))
+                    http_fail(HTTP_400,
+                        "400 Malformed URL escape sequence");
+
                 /* Append rest of request to path */
-                /* Skip request method */
-                strtok(line, " ");
-                /* Next token is path */
-                lineptr = strtok(NULL, " ");
-                if (lineptr)
-                    strncat(path, lineptr, sizeof(path)-strlen(path)-1);
+                strncat(path, lineptr, sizeof(path)-strlen(path)-1);
+            } else if (!strncasecmp(line, "Content-Length:", 15)) {
+                lineptr = line + 15;
+                while (*lineptr == ' ' || *lineptr == '\t')
+                    lineptr++;
+                strncpy(content_len, lineptr, sizeof(content_len) - 1);
+                content_len[sizeof(content_len) - 1] = '\0';
+            } else if (!strncasecmp(line, "Connection: close", 17)) {
+                /* Nothing to do, we always close after one request */
             }
         }
     }
@@ -165,31 +262,33 @@ char *argv[];
     timerclear(&timeout.it_value);
     setitimer(ITIMER_REAL, &timeout, 0);
 
-    /* Check for parent directories in path */
-    if (strstr(path, "/..")) {
-        printf("%s\r\n", HTTP_403);
-        fprintf(htlog, "403 Request contains \"..\"\n");
-        fclose(htlog);
-        exit(1);
-    }
-    
+    /* Unknown methods get 501 rather than being treated as GET */
+    if (!method[0])
+        http_fail(HTTP_501, "501 Unsupported method");
+
+    /* Check for parent directories in path. Done after URL decoding so
+     * "%2e%2e" cannot sneak past the check. */
+    if (strstr(path, "/..") || strstr(path, "../"))
+        http_fail(HTTP_403, "403 Request contains \"..\"");
+
     /* stat the path and handle errors */
     chk_path(path, &st);
 
-    /* If a directory is requested, default page is index.html */
+    /* If a directory is requested, default page is index.html. Make
+     * sure the path ends in '/' first, so that /dir becomes
+     * /dir/index.html and not /var/www/dirindex.html. */
     if (st.st_mode & S_IFDIR) {
+        int len = strlen(path);
+        if (len > 0 && path[len - 1] != '/')
+            strncat(path, "/", sizeof(path)-strlen(path)-1);
         strncat(path, "index.html", sizeof(path)-strlen(path)-1);
         /* stat and handle errors again */
         chk_path(path, &st);
     }
 
     /* Only serve regular files */
-    if (!(st.st_mode & S_IFREG)) {
-        printf("%s\r\n", HTTP_403);
-        fprintf(htlog, "403 Not a regular file\n");
-        fclose(htlog);
-        exit(1);
-    }
+    if (!(st.st_mode & S_IFREG))
+        http_fail(HTTP_403, "403 Not a regular file");
 
 #ifdef CGI_BIN
     /* Check if a CGI program has been requested */
@@ -201,21 +300,34 @@ char *argv[];
 #else
         union wait status;
 #endif
-        
+
         /* CGI program must be executable and not setuid/setgid */
         if (!(st.st_mode & S_IEXEC) ||
-                (st.st_mode & (S_ISUID | S_ISGID))) {
-            printf("%s\r\n", HTTP_403);
-            fprintf(htlog,
-                    "403 File not executable and/or is setuid/setgid\n");
-            fclose(htlog);
-            exit(1);
+                (st.st_mode & (S_ISUID | S_ISGID)))
+            http_fail(HTTP_403,
+                "403 File not executable and/or is setuid/setgid");
+
+        /* Build the CGI environment. The script inherits the socket on
+         * stdin/stdout, so it can read the POST body itself. */
+        sprintf(env_method, "REQUEST_METHOD=%s", method);
+        envp[0] = env_method;
+        {
+            int envn = 1;
+            if (query) {
+                sprintf(env_qs, "QUERY_STRING=%s", query);
+                envp[envn++] = env_qs;
+            }
+            if (content_len[0]) {
+                sprintf(env_len, "CONTENT_LENGTH=%s", content_len);
+                envp[envn++] = env_len;
+            }
+            envp[envn] = NULL;
         }
-        
+
         /* Execute CGI program */
         if (!(pid = vfork())) {
             /* Child process */
-            execve(path, NULL, NULL);
+            execve(path, NULL, envp);
             fprintf(htlog, "500 %s\n", strerror(errno));
             printf("%s\r\n", HTTP_500);
             _exit(1);
@@ -272,21 +384,30 @@ char *argv[];
         if (!ext)
             ext = "";
 
-        if (!strcmp(ext, ".html"))
+        if (!strcmp(ext, ".html") || !strcmp(ext, ".htm"))
             printf("Content-Type: text/html\r\n");
         else if (!strcmp(ext, ".jpg"))
             printf("Content-Type: image/jpeg\r\n");
+        else if (!strcmp(ext, ".gif"))
+            printf("Content-Type: image/gif\r\n");
+        else if (!strcmp(ext, ".png"))
+            printf("Content-Type: image/png\r\n");
+        else if (!strcmp(ext, ".css"))
+            printf("Content-Type: text/css\r\n");
         else if (!strcmp(ext, ".ico"))
             printf("Content-Type: image/x-icon\r\n");
         else
             printf("Content-Type: text/plain\r\n");
 
-        printf("Content-Length: %ld\r\n\r\n", st.st_size);
-        
-        while (!feof(fd) &&
-                (pos = fread(buf, sizeof(*buf), sizeof(buf), fd)) > 0)
-            fwrite(buf, sizeof(*buf), pos, stdout);
-        
+        printf("Content-Length: %ld\r\n", st.st_size);
+        printf("Connection: close\r\n\r\n");
+
+        /* For HEAD requests, headers only; don't send the body */
+        if (!ishead)
+            while (!feof(fd) &&
+                    (pos = fread(buf, sizeof(*buf), sizeof(buf), fd)) > 0)
+                fwrite(buf, sizeof(*buf), pos, stdout);
+
         fclose(fd);
     }
 
