@@ -9,8 +9,13 @@ PROGRAM=	curl
 SRCS=		curl.c
 OBJS=		curl.o
 LIBS=
+PYTHON= python3
 
 all:	${PROGRAM}
+
+# Loopback regression tests run on a modern host with Python 3.
+test: FORCE
+	${PYTHON} -m unittest discover -s tests -p 'test_*.py' -v
 
 ${OBJS}: ${SRCS} ../pdp11_unistd.h
 	@if [ "`uname -m`" = "pdp11" ]; then \
@@ -31,15 +36,17 @@ install: FORCE
 	else echo "${PROGRAM} not built; skipped"; fi; \
 	if test -f curl.0 -a -d "${DESTDIR}${MANDIR}/cat1"; then \
 		${INSTALL} -c -m 444 curl.0 "${DESTDIR}${MANDIR}/cat1/curl.0" || exit 1; \
-	fi'
+	fi; exit 0'
 
 # Formatted manual page, where the system has the formatter.
 man: curl.0
 
 curl.0: curl.1
-	@if [ -f ${MANROFF} ]; then \
-		echo "${MANROFF} curl.1 > curl.0"; ${MANROFF} curl.1 > curl.0; \
-	fi; exit 0
+	@/bin/sh -c 'if test -f "${MANROFF}"; then \
+		echo "${MANROFF} curl.1 > curl.0"; \
+		${MANROFF} curl.1 > curl.0.tmp && mv curl.0.tmp curl.0 || \
+			{ rm -f curl.0.tmp; exit 1; }; \
+	fi; exit 0'
 
 FORCE:
 
@@ -47,4 +54,4 @@ tags:
 	ctags -tdw *.c
 
 clean:
-	rm -f a.out core *.o ${PROGRAM} curl.0
+	rm -f a.out core *.o ${PROGRAM} curl.0 curl.0.tmp

@@ -1,4 +1,4 @@
-.TH CURL 1 "December 2026" "curl 1.0" "User Commands"
+.TH CURL 1 "December 7, 2026" "curl 1.0" "User Commands"
 .SH NAME
 curl \- transfer a URL (HTTP or FTP)
 .SH SYNOPSIS
@@ -19,14 +19,24 @@ curl \- transfer a URL (HTTP or FTP)
 .BI \-x proxy
 ] [
 .BI \-m seconds
+] [
+.BI \-\-max-filesize bytes
 ]
 .I url
 .SH DESCRIPTION
 .B curl
 fetches the given URL and writes it to stdout or a file. HTTP and FTP
-are supported; HTTPS is not (there is no TLS on 2.11BSD), though an
-HTTP proxy may be used with
-.BR \-x .
+are supported; HTTPS is not (there is no TLS on 2.11BSD).
+The
+.B \-x
+option routes HTTP requests through an HTTP proxy; it does not enable HTTPS.
+FTP URLs with no path or a path ending in a slash return a directory listing.
+Other FTP paths retrieve files in binary mode. A leading second slash
+selects a path relative to the FTP server's root instead of the login directory.
+Use
+.B \-o
+to save a directory listing; it has no filename for
+.BR \-O .
 .SH OPTIONS
 .TP
 .BI \-o " file"
@@ -34,37 +44,75 @@ Write output to
 .IR file ;
 .B \-
 means stdout (the default).
+The destination is opened when output begins or an empty transfer completes.
+Existing destinations must be regular files with one hard link;
+symbolic links, directories and special files are refused.
+Use shell redirection for deliberate output to a device or pipe.
 .TP
 .B \-O
 Write output to a file named after the remote file.
+URL fragments, and HTTP query strings, are excluded from the filename.
+Existing files and names beginning with a dot are refused. Use
+.B \-o
+to explicitly select an existing regular file or a hidden file.
 .TP
 .B \-I
-HTTP HEAD request; fetch headers only.
+HTTP HEAD request; write response headers without fetching the body.
 .TP
 .BI \-d " data"
 Send
 .I data
 as the POST body
 (application/x-www-form-urlencoded).
+Up to 32767 bytes are accepted. Cannot be combined with
+.BR \-I .
 .TP
 .BI \-H " header"
 Add a custom request header (repeatable, up to 10).
+Each header must be shorter than 8192 bytes and contain no line breaks.
+A custom header replaces the generated header of the same name.
+An empty value, as in
+.BR "\-H 'User-Agent:'" ,
+suppresses that header.
+Content-Length must match the body; request transfer coding is unsupported.
 .TP
 .B \-L
 Follow up to 10 HTTP redirects (301, 302, 303, 307, 308).
+POST changes to GET after 301, 302, or 303; 307 and 308 preserve the method
+and body on the same origin. HEAD remains HEAD. POST redirects to a different
+host or port are refused. Other cross-origin redirects drop authentication,
+all custom headers, and the custom User-Agent. Credentials for a fixed HTTP
+proxy remain attached to that proxy.
 .TP
 .BI \-u " user:pass"
 Authentication credentials: HTTP Basic, or FTP login.
+Up to 159 bytes are accepted; an omitted password is empty.
 Anonymous FTP login is used by default.
 .TP
 .BI \-A " agent"
 Custom User-Agent header.
+Must be shorter than 1024 bytes.
 .TP
 .BI \-x " proxy"
 Route HTTP requests through an HTTP proxy, host[:port].
 .TP
 .BI \-m " seconds"
 Overall timeout in seconds.
+Use an integer from 1 to 65535. The timeout includes name lookup,
+connection setup, and all redirects.
+On timeout the process exits immediately with status 28, without a diagnostic
+that could itself block on stderr.
+.TP
+.BI \-\-max-filesize " bytes"
+Limit total bytes written, including headers with
+.BR \-I .
+The limit applies to HTTP and FTP, including chunked and close-delimited data.
+Use a nonnegative decimal integer; zero permits only empty output.
+On the PDP-11 the maximum limit is 2147483647.
+A known oversized body is rejected before writing. Otherwise partial output
+may remain, but it never exceeds the limit. Both
+.B \-\-max-filesize=bytes
+and a separate argument are accepted. Options precede the URL.
 .TP
 .B \-f
 Exit with an error on HTTP status >= 400 instead of serving the body.
@@ -75,16 +123,50 @@ Silent mode.
 .B \-v
 Verbose: show the conversation on stderr.
 .SH EXIT STATUS
-Zero on success, otherwise a curl-style error code: 2 bad option,
-3 bad URL, 6 could not resolve host, 7 could not connect,
+Zero on success, otherwise a curl-style error code: 1 general or output error,
+2 bad option, 3 bad URL, 5 no IPv4 address, 6 could not resolve host,
+7 could not connect,
 8 malformed reply, 22 HTTP error with
 .BR \-f ,
-28 timed out.
+28 timed out, 63 output size limit exceeded.
+.SH SECURITY AND LIMITS
+This is a small independent client, not upstream curl or libcurl.
+HTTP and FTP do not authenticate or encrypt the network connection.
+Basic-auth and FTP passwords travel in cleartext; a proxy does not add TLS
+between this client and the proxy.
+.PP
+Use
+.B \-m
+and
+.B \-\-max-filesize
+to bound transfers from untrusted servers. Without these options, download
+duration and body size are unrestricted. Output data is raw server content;
+escaping verbose diagnostics does not sanitize downloaded files or stdout.
+.PP
+URLs are limited to 1023 bytes, request paths to 511 bytes, and HTTP protocol
+lines to the 1024-byte input buffer. HTTP response headers (including interim
+responses), trailers, and each FTP reply are limited to 128 lines and 16384
+bytes. Ambiguous framing and unsupported encodings are rejected.
+FTP commands are limited to 512 wire bytes including CRLF and Telnet quoting.
+Literal Telnet IAC bytes are supported; Telnet negotiation is refused.
+.PP
+Output-file checks protect the final pathname component. Use a trusted
+destination directory: this 2.11BSD client cannot securely traverse hostile,
+concurrently modified parent directories. Failed transfers may leave partial
+output; check the exit status before using a download.
+.PP
+The client masks processed
+.B \-u
+arguments and URL userinfo in its argument listing, but command-line secrets
+can still be visible briefly at startup or in shell history. Other arguments,
+including custom headers and POST data, are not masked.
 .SH EXAMPLES
 .TP
 curl http://pdp1144/hello.txt
 .TP
 curl \-O ftp://gatekeeper/pub/file.tar
+.TP
+curl ftp://gatekeeper/pub/
 .TP
 curl \-d 'a=1&b=2' http://pdp1144/cgi-bin/form
 .SH SEE ALSO
