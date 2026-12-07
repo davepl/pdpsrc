@@ -9,41 +9,72 @@ it checks visible cells, attributes, bounded allocation and restoration.
 Two hundred deterministic randomized frames compare the visible terminal
 with the requested contents. Focused checks cover unchanged frames with no
 output or flush, changed spans, prompts, resize extremes and startup failures.
-It extracts fixed(), header_text() and the process-row block from tmog.c,
-and includes the actual format.h. No copied implementation is substituted.
+The largest screen, 160 by 50, is drawn on its last row, and a failed
+allocation of its image must leave the 5000 cells of the smaller one.
+It extracts header_text() from tmog.c and includes the actual format.h and
+row.h. No copied implementation is substituted.
 
-The typed helper tests exhaust all 65,536 signed16 values on the host and
-check padding, string precision and buffer guards. The row test compares
-128 full rows with the former printf layout. The fixed-point test contains
-88 literal golden results for rounding, carries, zero/exact values and
-32-bit boundaries. The header test changes time, users, load values, query
-success/failure and width while checking that each call still samples.
+The typed helper tests exhaust all 65,536 signed16 values on the host,
+check 32-bit values at every change of digit count and across a stride of
+the whole range, and check padding, string precision and buffer guards.
 
-For an optional larger arithmetic check on a host with Python 3 and cc:
-    python3 tests/fixed-oracle.py
-It compares the actual fixed() with an independent 64-bit oracle across
-274,630 power-of-two residue, word-range and 32-bit boundary cases. This
-supplements the native tests; host long arithmetic can be wider than 32 bits.
+The process-table test's oracle is webtop itself: it includes
+../www/webtop-fields.h and compares 576 full-width rows with the output of
+webtop's process_row() for the same processes. The mapping from a process
+to that function's arguments is written out a second time in the test,
+following frame() in ../www/webtop.c. Three of those rows, both 80-column
+layouts and their headings are also literal strings, so that the oracle is
+not the only witness. Every width from 40 to 170 columns is checked in both
+views: the line never exceeds the width, COMMAND keeps 16 columns, a wider
+screen never loses a column, and only webtop's full width shows them all.
+Rates have literal results and are compared with webtop's cpu_tenths() and
+io_tenths(); ages, rate spellings and terminal names are compared with
+webtop's text for the same values.
 
-On native 2.11BSD, run from bsd/tmog:
+Arguments have no oracle in webtop, which does not show them. The test
+builds the top of a stack by the steps of execve() in 2.11BSD's
+sys/kern_exec.c, written out again in the test, and runs every case twice:
+as exec leaves the stack, and with the address of the environment list
+where the argument count was, which is what the C startup code leaves in a
+running program. It checks arguments with and without an environment,
+both paddings of the strings, empty and unprintable arguments, arguments
+containing "=", every clipping length, a stack too large for the 1024
+bytes examined, the Bourne shell's reuse of its argument pointers, eight
+kinds of damage that must yield nothing, and 20,000 images of random
+memory and of real stacks with random bytes changed (60 natively), which
+must yield bounded, terminated, printable text. Rows are then formatted
+with arguments at 80 and 132 columns: they never widen a row, and a name
+that fills COMMAND leaves them out. None of this reads a real process:
+on a live system, compare tmog with ps -axww.
+
+The header test changes time, users, load values, query success/failure,
+the sampled interval, the zone name and the width while checking that each
+call still samples and that process ages use the same clock reading.
+
+On native 2.11BSD, run from bsd/tmog of a complete bsd tree:
     /bin/sh tests/native-format.sh
 
-That runner uses simple sed extraction and native cc -O -i in a newly made
-private /tmp directory. It checks 23 signed16 boundaries, all precision and
-buffer cases, the 128 process rows, and all 88 fixed-point golden cases.
-It does not change tty settings or read kernel memory. Initialized test
-arrays are static because the native compiler rejects automatic aggregate
-initialization. Native printf ignores a negative dynamic width; the test
-oracle spells left alignment as an explicit '-' flag with a positive width,
-which preserves the intended semantics on both native and modern libc.
-Each group prints a success message; the final marker is:
+That runner copies format.h, row.h and ../www/webtop-fields.h beside the
+two tests in a newly made private /tmp directory and builds them with
+native cc -O -i. It checks 23 signed16 boundaries, the 32-bit boundaries,
+all precision and buffer cases, and the whole process-table test with the
+target's 16-bit int and 32-bit long; only the longer host sweeps of ages
+and rates are left out. It does not change tty settings or read kernel
+memory. Initialized test arrays are static because the native compiler
+rejects automatic aggregate initialization, and the tests avoid an assert
+before an else: the native assert is a braced block. The argument checks
+are functions of their own because the native optimizer, /lib/c2, dies on
+a function as long as main() would be with them in it. Native printf ignores
+a negative dynamic width; the test oracle spells left alignment as an
+explicit '-' flag with a positive width, which preserves the intended
+semantics on both native and modern libc. Each group prints a success
+message; the final marker is:
     all native tmog formatting tests passed
 
-The smaller /bin/sh tests/native-fixed.sh remains available for only the
-88 numeric goldens. Both native runners keep an explicit failure status
-until all checks pass: this old shell can reset $? before an EXIT trap.
-Cleanup removes only each runner's own temporary files. Native
-execution is required to check the target's 16-bit int, 32-bit long and libc.
+The runner keeps an explicit failure status until all checks pass: this
+old shell can reset $? before an EXIT trap. Cleanup removes only the
+runner's own temporary files. Native execution is required to check the
+target's 16-bit int, 32-bit long and libc.
 
 The bounded live-process workload is documented in README.workload.
 The performance observer and repeatable commands are documented in bench/.

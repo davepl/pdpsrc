@@ -212,15 +212,32 @@ int main(void)
     assert(used == 0 && flushes == 0);
 
     random_frames();
+    /* The largest screen is 160 by 50 whatever the terminal reports, and
+     * every row of it can be drawn. */
     columns = lines = 65535;
+    assert(screen_start()); assert(screen_cols == 160 && screen_rows == 50);
+    reset_output(); screen_begin();
+    screen_row(49, "last row", 0); screen_finish();
+    assert(strstr(output, "[49,0]last row"));
+    row_equals(49, "last row", 0);
+    columns = 132; lines = 50;
+    assert(screen_start()); assert(screen_cols == 132 && screen_rows == 50);
+    /* Without room for that image, a wide screen keeps the 5000 cells it
+     * was once limited to, and asks for all of them again the next time. */
+    largest_allocation = 0;
+    columns = 160; lines = 50; fail_alloc = 1;
     assert(screen_start()); assert(screen_cols == 160 && screen_rows == 31);
+    assert(largest_allocation == 8000);
+    columns = 132; fail_alloc = 1;
+    assert(screen_start()); assert(screen_cols == 132 && screen_rows == 37);
+    assert(screen_start()); assert(screen_cols == 132 && screen_rows == 50);
     columns = lines = 0;
     assert(screen_start()); assert(screen_cols == 80 && screen_rows == 50);
     columns = lines = 1;
     assert(screen_start()); assert(screen_cols == 1 && screen_rows == 1);
     reset_output(); screen_begin(); screen_row(0, "xx", 0); screen_finish();
     assert(!strstr(output, "x"));
-    assert(largest_allocation <= 5000);
+    assert(largest_allocation <= 8000);
 
     /* Both failure paths leave stop able to restore the original tty. */
     columns = 80; lines = 24; fail_alloc = 1;

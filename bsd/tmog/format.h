@@ -1,7 +1,7 @@
 /*
  * Typed fields for the frequently repeated process-row formatter.
- * The row's layout is fixed, so parsing a printf format on every refresh
- * is unnecessary. These helpers append directly to one bounded line.
+ * A row is a known sequence of fields, so parsing a printf format on every
+ * refresh is unnecessary. These helpers append directly to one bounded line.
  * Positive widths pad on the left; negative widths pad on the right.
  * Width is a minimum: large values remain visible instead of truncating.
  */
@@ -80,6 +80,40 @@ int value, width;
         *--p = '0' + (magnitude - quotient * 10);
         magnitude = quotient;
     } while (magnitude);
+    if (value < 0) *--p = '-';
+    line_text(out, p, width, 0);
+}
+
+/* A long takes up to ten digits. Use 32-bit division only while the value
+ * does not fit in a native word, then finish with word arithmetic, which
+ * this processor divides in hardware. Most counters need no long divide. */
+static void
+line_long(out, value, width)
+struct output_line *out;
+long value;
+int width;
+{
+    unsigned long magnitude, quotient;
+    register unsigned int small, small_quotient;
+    char number[12];
+    register char *p;
+
+    /* Sign, ten digits and NUL. Unsigned negation also handles the most
+     * negative value, whose magnitude has no signed representation. */
+    magnitude = value < 0 ? 0 - (unsigned long)value : (unsigned long)value;
+    p = number + sizeof(number) - 1;
+    *p = 0;
+    while (magnitude > 65535UL) {
+        quotient = magnitude / 10;
+        *--p = '0' + (int)(magnitude - quotient * 10);
+        magnitude = quotient;
+    }
+    small = (unsigned int)magnitude;
+    do {
+        small_quotient = small / 10;
+        *--p = '0' + (small - small_quotient * 10);
+        small = small_quotient;
+    } while (small);
     if (value < 0) *--p = '-';
     line_text(out, p, width, 0);
 }

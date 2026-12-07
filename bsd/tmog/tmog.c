@@ -7,20 +7,35 @@
  * Written for the native 2.11BSD C compiler and termcap.
  * The kernel interfaces were checked against this system's ps(1), vmstat(1)
  * and the 2.11BSD top by Digby Tarvin and its subsequent contributors.
- * The presentation follows the supplied mentec terminal reference.
+ * The display is the one webtop publishes (../www/webtop.c): the same
+ * summary lines, columns and spellings, fitted to the terminal's width.
+ * COMMAND then adds each program's arguments, which the web page omits.
  */
+/* tmog never calls sleep(), yet must not trip over it. ../pdp11_unistd.h
+ * declares the C library's. On some installed systems a header read
+ * before that has already declared a sleep() with another return type and
+ * other arguments, as the kernel's own sleep(chan, pri) has, and the
+ * compiler then rejects the library's: "sleep redeclared" (minerva,
+ * 2026-12-02; a stock patch level 481 system declares none). Whatever the
+ * system's headers call sleep has another name while they are read. */
+#define sleep system_sleep
 #include <sys/param.h>
 #include <sys/user.h>
 #include <sys/proc.h>
 #include <sys/sysctl.h>
+#include <sys/stat.h>
 #include <sys/dk.h>
+#include <sys/dir.h>
 #include <sys/file.h>
 #include <sys/select.h>
 #include <sys/ioctl.h>
-#include <sys/signal.h>
+/* Not <sys/signal.h>: that kernel copy is missing from some installed
+ * systems, and <sys/param.h> itself includes this one. */
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#undef sleep
 #include "../pdp11_unistd.h"
 #include <pwd.h>
 #include <utmp.h>
@@ -28,8 +43,16 @@
 #include <sgtty.h>
 #include "screen.h"
 #include "format.h"
+#include "row.h"
 
-#define FIRSTPROC 7
+/* Screen rows: six summary lines, the status and prompt line (blank on
+ * the web page), the column heading, then the processes. */
+#define STATUSROW 6
+#define HEADROW 7
+#define FIRSTPROC 8
+/* webtop's page lists this many processes above its legend. The legend
+ * is drawn here only on a screen tall enough for that whole page. */
+#define WEBROWS 22
 #define NCACHE 32
 
 /* Three views keep sampling separate from presentation:
@@ -37,20 +60,13 @@
  * - rows contains only occupied slots, enriched with user-area accounting;
  * - history remembers the previous identity and CPU time for each slot.
  * A slot can be reused. PID plus start time prevents charging the new
- * process for CPU time accumulated by its previous occupant. */
-struct row {
-    short pid, uid, pri, nice;
-    unsigned short text, data, stack;
-    unsigned short slot, address; /* identity/location for final validation */
-    char state, swapped, valid;
-    long ticks, delta, start;
-    char command[MAXCOMLEN + 1];
-};
-
+ * process for CPU time accumulated by its previous occupant.
+ * struct row itself is in row.h, with the code that formats it. */
 struct history {
     short pid;
     char valid;
     long ticks, start;
+    long inblock, oublock;
 };
 
 struct username {
@@ -77,13 +93,17 @@ static unsigned int row_capacity;
 static int hz, count, running, sleeping, stopped, zombies;
 static int order = 9, showidle = 1, limit = 0;
 static volatile int want_quit, want_resize;
-static int help_on;
+static int help_on, view;
+static int show_arguments = 1;
 static int name_next;
 static long delay_us = 1000000L;
 static unsigned long cpu_old[CPUSTATES];
 static unsigned int cpu[CPUSTATES];
-/* The first screen has totals but no elapsed interval to compare yet. */
+/* The first screen has totals but no elapsed interval to compare yet.
+ * interval_ticks is the clock time the current rates were measured over. */
 static int interval_valid;
+static long interval_ticks;
+static time_t clock_now;
 static unsigned long totalmem, free_memory, totalswap, freeswap;
 static struct timeval boottime;
 static char hostname[64];
@@ -165,6 +185,35 @@ unsigned long *result;
     return 1;
 }
 
+/* Names only: no terminal is ever opened. Device nodes do not come and go
+ * on this system, so one bounded pass over /dev at startup is enough. */
+static void
+read_ttys()
+{
+    DIR *dir;
+    struct direct *entry;
+    struct stat st;
+    char path[MAXNAMLEN + 6];
+    int scanned;
+
+    dir = opendir("/dev");
+    if (dir == NULL) return;
+    scanned = 0;
+    while (scanned++ < 512 && ntty < NTTY &&
+            (entry = readdir(dir)) != NULL) {
+        if (strcmp(entry->d_name, "console") &&
+                (strncmp(entry->d_name, "tty", 3) || !entry->d_name[3]))
+            continue;
+        strcpy(path, "/dev/");
+        strncat(path, entry->d_name, MAXNAMLEN);
+        if (lstat(path, &st) < 0 || !S_ISCHR(st.st_mode)) continue;
+        ttys[ntty].dev = st.st_rdev;
+        tty_short(ttys[ntty].name, entry->d_name);
+        ntty++;
+    }
+    closedir(dir);
+}
+
 /* Resolve kernel addresses once. /unix must describe the running kernel;
  * guessed offsets would silently turn arbitrary memory into statistics. */
 static int
@@ -193,6 +242,7 @@ setup()
         strcpy(error_text, "cannot drop kernel-memory group privilege");
         return 0;
     }
+    read_ttys();
     if (!readat(kmem, (off_t)symbols[1].n_value,
             (char *)&nproc, sizeof(nproc)) ||
         !readat(kmem, (off_t)symbols[2].n_value, (char *)&hz, sizeof(hz)) ||
@@ -272,6 +322,17 @@ short uid;
     return entry->name;
 }
 
+/* What a row shows when it has no user area to report from. */
+static void
+no_user_area(r)
+register struct row *r;
+{
+    r->cpu = -1;
+    r->fds = r->sep = -1;
+    r->overlay = -2;
+    r->reads = r->writes = -1L;
+}
+
 /* Collect a coherent-enough observation without stopping the system.
  * Process tables change while we read them, so unavailable/racing entries
  * are shown explicitly rather than aborting or presenting stale counters. */
@@ -281,18 +342,17 @@ int baseline;
 {
     register unsigned int i;
     unsigned int j, newcap, validation_slots;
-    int fd;
+    int fd, open_files;
     off_t address, paddress;
-    unsigned long ticks[CPUSTATES], diff[CPUSTATES], sum, scaled, divisor;
+    unsigned long ticks[CPUSTATES], diff[CPUSTATES], sum, part, divisor;
+    long span, rate, blocks_in, blocks_out;
     int wrapped_sum;
     register struct proc *p;
     register struct row *r;
     struct row *newrows;
     struct history *h;
 
-    if (!readat(kmem, (off_t)symbols[0].n_value,
-            (char *)procs, nproc * sizeof(struct proc)) ||
-        !readat(kmem, (off_t)symbols[3].n_value,
+    if (!readat(kmem, (off_t)symbols[3].n_value,
             (char *)ticks, sizeof(ticks))) {
         strcpy(error_text, "kernel statistics read failed");
         return 0;
@@ -305,24 +365,35 @@ int baseline;
         if (sum + diff[i] < sum) wrapped_sum = 1;
         sum += diff[i];
     }
+    /* Forced refreshes can occur within one clock tick. There is then no
+     * interval to divide by, and the previous observation is less than a
+     * tick old: keep it whole, rates and all, instead of resampling. */
+    if (!baseline && sum == 0 && !wrapped_sum) return 1;
+    if (!readat(kmem, (off_t)symbols[0].n_value,
+            (char *)procs, nproc * sizeof(struct proc))) {
+        strcpy(error_text, "kernel statistics read failed");
+        return 0;
+    }
     /* Tenths of a percent are enough for the screen. Integer arithmetic avoids
      * expensive floating conversion for each state on a 16-bit processor. */
-    /* Forced refreshes can occur within one clock tick. Keep the last
-     * measured ratio in that case: no new ticks is not a lost baseline. */
-    if (baseline) interval_valid = 0;
-    else if (sum > 0 || wrapped_sum) interval_valid = !wrapped_sum;
-    if (!baseline && sum > 0 && !wrapped_sum) {
+    interval_valid = !baseline && !wrapped_sum;
+    span = 0;
+    if (interval_valid) {
         for (i = 0; i < CPUSTATES; i++) {
-            scaled = diff[i];
+            part = diff[i];
             divisor = sum;
             /* Unsigned subtraction handles a kernel counter wrapping once.
              * After a long suspension, scaling first could overflow. Reduce
              * both sides of the ratio together until *1000 fits in 32 bits. */
             /* 4294967 is the largest 32-bit unsigned value / 1000. */
-            while (divisor > 4294967UL) { scaled >>= 1; divisor >>= 1; }
-            cpu[i] = (unsigned int)(scaled * 1000UL / divisor);
+            while (divisor > 4294967UL) { part >>= 1; divisor >>= 1; }
+            cpu[i] = (unsigned int)(part * 1000UL / divisor);
         }
+        /* Every clock tick is charged to exactly one CPU state, so their
+         * sum is the elapsed time that process rates are divided by. */
+        if (sum <= 2147483647UL) span = (long)sum;
     }
+    interval_ticks = span;
 
     count = running = sleeping = stopped = zombies = 0;
     validation_slots = 0;
@@ -355,26 +426,31 @@ int baseline;
          * the scalar fields; clearing the unused tail of each command on
          * every refresh would not change any displayed character. */
         memset((char *)r, 0, (char *)r->command - (char *)r);
+        no_user_area(r);
         r->pid = p->p_pid;
+        r->ppid = p->p_ppid;
         r->uid = p->p_uid;
         r->slot = i;
+        /* The kernel's state numbers, spelled as webtop spells them. */
+        r->state = p->p_stat > 0 && p->p_stat <= SSTOP ?
+            "?SWRIZT"[p->p_stat] : '?';
         switch (p->p_stat) {
-        case SSLEEP: case SWAIT: r->state = 'S'; sleeping++; break;
-        case SRUN: case SIDL: r->state = 'R'; running++; break;
-        case SSTOP: r->state = 'T'; stopped++; break;
-        case SZOMB: r->state = 'Z'; zombies++; break;
-        default: r->state = '?'; sleeping++; break;
+        case SRUN: running++; break;
+        case SSTOP: stopped++; break;
+        case SZOMB: zombies++; break;
+        default: sleeping++; break;
         }
         /* The live part of struct proc is overlaid by exit info in zombies. */
         if (p->p_stat == SZOMB) {
             r->ticks = p->p_ru.ru_utime + p->p_ru.ru_stime;
-            r->valid = 1;
-            strcpy(r->command, "<defunct>");
+            if (r->ticks < 0) r->ticks = 0;
+            strcpy(r->command, "[zombie]");
             h->valid = 0;
             continue;
         }
         r->pri = p->p_pri;
         r->address = p->p_addr;
+        r->saddr = p->p_saddr;
         r->nice = p->p_nice;
         r->data = p->p_dsize;
         r->stack = p->p_ssize;
@@ -390,6 +466,7 @@ int baseline;
             (off_t)i * sizeof(struct proc);
         /* u_start is the last user-area field we need. Read only that prefix;
          * resource limits and other trailing fields do not affect this row.
+         * The descriptors, terminal, overlay and I/O counts all precede it.
          * The owning kernel-slot pointer is the first consistency check.
          * Location/identity will be checked in bulk after all user reads. */
         if (!readat(fd, address, (char *)&userbuf,
@@ -401,12 +478,40 @@ int baseline;
         r->valid = 1;
         r->text = userbuf.u_tsize;
         r->ticks = userbuf.u_ru.ru_utime + userbuf.u_ru.ru_stime;
+        if (r->ticks < 0) r->ticks = 0;
         r->start = userbuf.u_start;
-        if (h->valid && h->pid == r->pid && h->start == r->start &&
-            r->ticks >= h->ticks && !baseline)
-            r->delta = r->ticks - h->ticks;
+        r->has_tty = userbuf.u_ttyp != NULL;
+        r->tty = userbuf.u_ttyd;
+        open_files = 0;
+        for (j = 0; j < NOFILE; j++)
+            if (userbuf.u_ofile[j]) open_files++;
+        r->fds = open_files;
+        r->sep = userbuf.u_sep != 0;
+        r->overlay = !userbuf.u_ovdata.uo_nseg ? -1 :
+            userbuf.u_ovdata.uo_curov >= 0 &&
+            userbuf.u_ovdata.uo_curov <= NOVL ?
+            userbuf.u_ovdata.uo_curov : -2;
+        blocks_in = userbuf.u_ru.ru_inblock;
+        blocks_out = userbuf.u_ru.ru_oublock;
+        /* Rates need the same process at both ends of a measured interval.
+         * The I/O counts stay as differences: only rows that reach the
+         * screen in a layout showing R/s and W/s are divided, in draw(). */
+        if (span && h->valid && h->pid == r->pid && h->start == r->start) {
+            if (r->ticks >= h->ticks) {
+                r->delta = r->ticks - h->ticks;
+                /* Each user area is read at its own moment, so a busy
+                 * process can gain a tick on the clock: that is 100%. */
+                rate = scaled(r->delta, 1000L, span);
+                r->cpu = rate > 1000L ? 1000 : (int)rate;
+            }
+            if (h->inblock >= 0 && blocks_in >= h->inblock)
+                r->reads = blocks_in - h->inblock;
+            if (h->oublock >= 0 && blocks_out >= h->oublock)
+                r->writes = blocks_out - h->oublock;
+        }
         if (r->pid != 0) {
-            for (j = 0; j < MAXCOMLEN && userbuf.u_comm[j]; j++) {
+            for (j = 0; j < MAXCOMLEN && j < COMMAND_BYTES - 1 &&
+                    userbuf.u_comm[j]; j++) {
                 r->command[j] = userbuf.u_comm[j];
                 if (r->command[j] < ' ' || r->command[j] > '~')
                     r->command[j] = '?';
@@ -419,6 +524,8 @@ int baseline;
         h->pid = r->pid;
         h->start = r->start;
         h->ticks = r->ticks;
+        h->inblock = blocks_in;
+        h->oublock = blocks_out;
     }
     /* Reuse the snapshot buffer for one final kernel read. Reading a whole
      * table once costs fewer system calls than seeking and reading each
@@ -436,7 +543,7 @@ int baseline;
     }
     for (i = 0; i < count; i++) {
         r = &rows[i];
-        if (!r->valid || r->state == 'Z') continue;
+        if (!r->valid) continue;
         p = &procs[r->slot];
         if (!p->p_stat || p->p_stat == SZOMB || p->p_pid != r->pid ||
                 p->p_addr != r->address ||
@@ -444,6 +551,7 @@ int baseline;
             r->valid = 0;
             r->text = 0;
             r->ticks = r->delta = 0;
+            no_user_area(r);
             strcpy(r->command, r->pid ? "[unavailable]" : "[swapper]");
             history[r->slot].valid = 0;
         }
@@ -456,6 +564,31 @@ int baseline;
     if (free_memory > totalmem) free_memory = totalmem;
     if (freeswap > totalswap) freeswap = totalswap;
     return 1;
+}
+
+/* The arguments a process was started with, for the room its row has.
+ * They stay in the process's own stack, so they are fetched when a row is
+ * drawn and only for rows that reach the screen: one read each, of the
+ * memory or swap space the sample said holds the top of that stack. The
+ * process may have moved or gone since. stack_arguments() accepts only an
+ * intact argument list, so a stale read shows the name alone. */
+static char *
+arguments(r, room)
+register struct row *r;
+int room;
+{
+    static char image[ARGUMENT_WINDOW], text[ARGUMENT_BYTES];
+    unsigned int n;
+    off_t top;
+
+    text[0] = 0;
+    if (!r->valid || !r->pid || !r->stack || room < 1) return text;
+    if (room > sizeof(text) - 1) room = sizeof(text) - 1;
+    n = r->stack < ARGUMENT_WINDOW / 64 ? r->stack * 64 : ARGUMENT_WINDOW;
+    top = ((off_t)r->saddr << (r->swapped ? 9 : 6)) + ((off_t)r->stack << 6);
+    if (readat(r->swapped ? swapfd : mem, top - n, image, n))
+        stack_arguments(image, n, text, room + 1);
+    return text;
 }
 
 /* Subtracting two 32-bit counters and returning a 16-bit int can overflow
@@ -486,9 +619,10 @@ unsigned short *ai, *bi;
     case 6: n = cmp_long((long)b->stack, (long)a->stack); break;
     case 7: n = a->state - b->state; break;
     case 9:
-        n = cmp_long(b->delta, a->delta);
+        /* Both are -1..1000, so the difference fits a 16-bit int. */
+        n = b->cpu - a->cpu;
         if (n) break;
-        /* Fall through: cumulative time breaks equal interval times. */
+        /* Fall through: cumulative time breaks equal interval shares. */
     case 8: n = cmp_long(b->ticks, a->ticks); break;
     case 10: n = strcmp(a->command, b->command); break;
     }
@@ -517,74 +651,6 @@ user_count()
     return n;
 }
 
-/* Fixed-point decimal output avoids floating arithmetic in every process row.
- * This private helper accepts one or two decimal places and a positive
- * scale no greater than 32767 (the largest native clock frequency).
- * Callers provide 24 bytes, enough for a 32-bit value and its fraction.
- * Those scale bounds keep remainder * 100 + scale / 2 within 32 bits. */
-/* Split before multiplying: scaling a large cumulative counter directly
- * could overflow 32 bits. Only the remainder is scaled, then rounded; a
- * carry such as 9.96 -> 10.0 is applied to the integer part explicitly. */
-static char *
-fixed(buf, value, scale, digits)
-char *buf;
-unsigned long value, scale;
-int digits;
-{
-    unsigned long quotient, remainder;
-    unsigned int base, fraction, small_quotient;
-    register unsigned int n, small;
-    char reversed[10];
-    register char *out;
-
-    base = digits == 2 ? 100 : 10;
-    /* Quotient and remainder describe the same division: value = q*s + r.
-     * This compiler does not combine / and % into one operation. Deriving
-     * r by subtraction avoids repeating a software 32-bit divide. Since
-     * q*s <= value, the multiplication itself cannot overflow. */
-    /* These are the two memory units used by the display. Their powers of
-     * two let shifts/masks do the same exact split without a library divide.
-     * Division by one is an identity; bypassing it also avoids this system's
-     * uldiv edge case for an unsigned quotient above the signed-long limit. */
-    if (scale == 16) { quotient = value >> 4; remainder = value & 15; }
-    else if (scale == 1024) { quotient = value >> 10; remainder = value & 1023; }
-    else if (scale == 1) { quotient = value; remainder = 0; }
-    else {
-        quotient = value / scale;
-        remainder = value - quotient * scale;
-    }
-    fraction = (remainder * base + scale / 2) / scale;
-    value = quotient;
-    if (fraction == base) { value++; fraction = 0; }
-
-    /* A 32-bit unsigned integer needs at most ten decimal digits. Build
-     * those digits backwards, then reverse them into the caller's buffer.
-     * Avoiding a second printf format parse for EVERY numeric cell matters
-     * more here than it would on a modern machine. This handles zero too. */
-    n = 0;
-    /* Most displayed integer parts fit in 16 bits. Use the wider divide
-     * only while it is needed, then finish with native word arithmetic.
-     * 65535 is the unsigned range limit on the target, not a display cap. */
-    while (value > 65535UL) {
-        quotient = value / 10;
-        reversed[n++] = '0' + (value - quotient * 10);
-        value = quotient;
-    }
-    small = (unsigned int)value;
-    do {
-        small_quotient = small / 10;
-        reversed[n++] = '0' + (small - small_quotient * 10);
-        small = small_quotient;
-    } while (small);
-    out = buf;
-    while (n) *out++ = reversed[--n];
-    *out++ = '.';
-    if (digits == 2) *out++ = '0' + fraction / 10;
-    *out++ = '0' + fraction % 10;
-    *out = 0;
-    return buf;
-}
-
 static void
 putrow(y, text, reverse)
 int y, reverse;
@@ -593,157 +659,241 @@ char *text;
     screen_row(y, text, reverse);
 }
 
-/* Cache only header formatting. Every call still reads the current time,
- * utmp user count and all three load averages. Those fresh values, the
- * load-query result and screen width are the complete changing key;
- * hostname and boot time were fixed by setup(). Thus a login, failed or
- * recovered query, clock tick or resize cannot reuse stale header text. */
-static char *
-header_text()
+/* Load averages in hundredths, by the integer arithmetic webtop uses.
+ * The kernel keeps them as scaled integers; no floating point is needed. */
+static int
+load_sample(loads)
+long *loads;
 {
-    static char text[256];
-    static double previous_loads[3];
+    struct loadavg average;
+    register int i;
+
+    if (!getvalue(CTL_VM, VM_LOADAVG, (char *)&average, sizeof(average)) ||
+            average.fscale <= 0)
+        return 0;
+    for (i = 0; i < 3; i++)
+        loads[i] = (long)average.ldavg[i] * 100L / average.fscale;
+    return 1;
+}
+
+/* The first two lines: host, clock, uptime and users, then the load
+ * averages and the length of the sampled interval. Cache only their
+ * formatting. Every call still reads the current time, utmp user count
+ * and all three load averages. Those fresh values, the load-query result,
+ * the interval and the screen width are the complete changing key;
+ * hostname and boot time were fixed by setup(). Thus a login, failed or
+ * recovered query, clock tick or resize cannot reuse stale text. */
+static char *
+header_text(second)
+char **second;
+{
+    static char text[128], loadline[128];
+    static long previous_loads[3], previous_span;
     static time_t previous_time;
     static int previous_users, previous_result, previous_cols, valid;
-    char load[80];
-    double loads[3];
+    char zone[8], sampled[48];
+    long loads[3], up, span;
     time_t now;
     struct tm *tm;
-    long up;
-    int users, result, days, hours, minutes;
+    int users, result;
 
     time(&now);
+    clock_now = now;
     users = user_count();
-    loads[0] = loads[1] = loads[2] = 0.0;
-    result = getloadavg(loads, 3);
+    loads[0] = loads[1] = loads[2] = 0;
+    result = load_sample(loads);
+    span = interval_valid ? interval_ticks : 0L;
+    *second = loadline;
     if (valid && now == previous_time && users == previous_users &&
-            result == previous_result && screen_cols == previous_cols &&
+            result == previous_result && span == previous_span &&
+            screen_cols == previous_cols &&
             !memcmp((char *)loads, (char *)previous_loads, sizeof(loads)))
         return text;
 
+    /* webtop serves readers anywhere and prints UTC. A terminal on the
+     * machine shows its own clock, labelled with its own zone. */
     tm = localtime(&now);
+    zone[0] = 0;
+    if (tm->tm_zone && tm->tm_zone[0]) sprintf(zone, " %.5s", tm->tm_zone);
     up = now - boottime.tv_sec;
     if (up < 0) up = 0;
-    days = up / 86400L;
-    hours = (up / 3600L) % 24;
-    minutes = (up / 60L) % 60;
-    if (result == 3)
-        sprintf(load, "%.2f, %.2f, %.2f", loads[0], loads[1], loads[2]);
-    else
-        strcpy(load, "unavailable");
-    sprintf(text, "%.16s - %02d:%02d:%02d up %2d days, %2d:%02d, %3d user%s,  load average: %s",
-        hostname, tm->tm_hour, tm->tm_min, tm->tm_sec,
-        days, hours, minutes, users, users == 1 ? "" : "s", load);
-    if (strlen(text) >= screen_cols) {
-        /* Both layouts reuse one conversion of the fresh load values. */
-        sprintf(text, "%.8s %02d:%02d:%02d up %dd %d:%02d, %d user%s, load %s",
+    sprintf(text, "%.16s - %02d:%02d:%02d%s up %ldd %02ld:%02ld, %d user%s",
+        hostname, tm->tm_hour, tm->tm_min, tm->tm_sec, zone,
+        up / 86400L, up / 3600L % 24L, up / 60L % 60L,
+        users, users == 1 ? "" : "s");
+    if (strlen(text) >= screen_cols)
+        sprintf(text, "%.8s %02d:%02d:%02d up %ldd %02ld:%02ld, %d user%s",
             hostname, tm->tm_hour, tm->tm_min, tm->tm_sec,
-            days, hours, minutes, users, users == 1 ? "" : "s", load);
+            up / 86400L, up / 3600L % 24L, up / 60L % 60L,
+            users, users == 1 ? "" : "s");
+    if (result)
+        sprintf(loadline, "Load average: %ld.%02ld, %ld.%02ld, %ld.%02ld",
+            loads[0] / 100, loads[0] % 100, loads[1] / 100, loads[1] % 100,
+            loads[2] / 100, loads[2] % 100);
+    else strcpy(loadline, "Load average: unavailable");
+    /* The first screen has no interval yet, and a narrow one has no room. */
+    if (span > 0) {
+        sprintf(sampled, "     CPU sampled over %ld.%ld seconds",
+            span / hz, span % hz * 10L / hz);
+        if (strlen(loadline) + strlen(sampled) < screen_cols)
+            strcat(loadline, sampled);
     }
     previous_time = now;
     previous_users = users;
     previous_result = result;
+    previous_span = span;
     previous_cols = screen_cols;
     memcpy((char *)previous_loads, (char *)loads, sizeof(loads));
     valid = 1;
     return text;
 }
 
+#define NLEGEND 4
+static char *legend[NLEGEND] = {
+    "Memory: KiB; M: C=core, S=swapped; TIME: seconds (h=hours); CPU%: interval",
+    "TTY: tty prefix omitted, cons=console; -=none/no sample; ?=unavailable",
+    "AGE: elapsed (?=inconsistent clock); FD: open descriptors; R/s,W/s: block operations/sec (k=1000)",
+    "I/D: Y=separate instruction/data spaces, N=combined; OVL: current overlay (-=none)"
+};
+
+/* webtop's legend, from row y down. A line too long for this screen is
+ * continued after the last "; " that fits. Without emit, only count. */
+static int
+legend_rows(y, emit)
+int y, emit;
+{
+    char line[160];
+    register char *s;
+    register int n;
+    int i, used, width;
+
+    width = screen_cols - 1;
+    used = 0;
+    for (i = 0; i < NLEGEND; i++) {
+        s = legend[i];
+        while (*s) {
+            n = strlen(s);
+            if (n > width) {
+                for (n = width; n > 1 && s[n - 1] != ';'; n--)
+                    ;
+                if (n <= 1) n = width;
+            }
+            if (emit) {
+                memcpy(line, s, n);
+                line[n] = 0;
+                putrow(y + used, line, 0);
+            }
+            used++;
+            s += n;
+            while (*s == ' ') s++;
+        }
+    }
+    return used;
+}
+
+/* What each -o number sorts by, for the line that counts hidden rows. */
+static char *order_name[] = {
+    "PID", "UID", "PR", "NI", "TEXT", "DATA", "STK", "S", "TIME",
+    "CPU%, then TIME", "COMMAND"
+};
+
 static void
 draw()
 {
-    char line[256], field[4][24], *header;
-    struct output_line row_text;
+    char line[256], *first, *second;
+    struct interval when;
     register int i;
-    int y, shown;
+    int y, bottom, eligible, want;
+    unsigned long total, unused;
     register struct row *r;
 
-    header = header_text();
+    first = header_text(&second);
     screen_begin();
-    if (screen_rows < 9 || screen_cols < 40) {
-        putrow(0, "tmog: enlarge terminal to at least 40x9", 0);
+    if (screen_rows < FIRSTPROC + 2 || screen_cols < 40) {
+        putrow(0, "tmog: enlarge terminal to at least 40x10", 0);
         putrow(1, "q quits; resize to continue", 0);
         screen_finish();
         return;
     }
-    putrow(0, header, 0);
-    sprintf(line, "Tasks:%4d total, %3d running, %4d sleeping, %3d stopped, %3d zombie",
+    putrow(0, first, 0);
+    putrow(1, second, 0);
+    sprintf(line, "Tasks: %3d total, %d running, %d sleeping, %d stopped, %d zombie",
         count, running, sleeping, stopped, zombies);
-    putrow(1, line, 0);
-    if (interval_valid)
-        sprintf(line, "Cpu  : %5s%% us, %5s%% ni, %5s%% sy, %5s%% id",
-            fixed(field[0], (unsigned long)cpu[0], 10L, 1),
-            fixed(field[1], (unsigned long)cpu[1], 10L, 1),
-            fixed(field[2], (unsigned long)cpu[2], 10L, 1),
-            fixed(field[3], (unsigned long)cpu[3], 10L, 1));
-    else strcpy(line, "Cpu  : waiting for interval sample");
     putrow(2, line, 0);
-    sprintf(line, "Mem  : %7sK total, %7sK free, %7sK used (%2ld%%)",
-        fixed(field[0], totalmem, 1024L, 1),
-        fixed(field[1], free_memory, 1024L, 1),
-        fixed(field[2], totalmem - free_memory, 1024L, 1),
-        totalmem ? (totalmem - free_memory) * 100L / totalmem : 0L);
+    if (interval_valid)
+        sprintf(line, "Cpu  : %3u.%u%% us, %3u.%u%% ni, %3u.%u%% sy, %3u.%u%% id",
+            cpu[0] / 10, cpu[0] % 10, cpu[1] / 10, cpu[1] % 10,
+            cpu[2] / 10, cpu[2] % 10, cpu[3] / 10, cpu[3] % 10);
+    else strcpy(line, "Cpu  : waiting for interval sample");
     putrow(3, line, 0);
-    sprintf(line, "Swap : %7sK total, %7sK free, %7sK used (%2ld%%)",
-        fixed(field[0], totalswap, 1024L, 1),
-        fixed(field[1], freeswap, 1024L, 1),
-        fixed(field[2], totalswap - freeswap, 1024L, 1),
-        totalswap ? (totalswap - freeswap) * 100L / totalswap : 0L);
+    /* Whole KiB, as on the web page. Convert before subtracting so that
+     * total, free and used always add up on the screen. */
+    total = totalmem >> 10;
+    unused = free_memory >> 10;
+    sprintf(line, "Mem  : %5luK total, %5luK free, %5luK used (%lu%%)",
+        total, unused, total - unused,
+        total ? (total - unused) * 100L / total : 0L);
     putrow(4, line, 0);
+    total = totalswap >> 10;
+    unused = freeswap >> 10;
+    sprintf(line, "Swap : %5luK total, %5luK free, %5luK used (%lu%%)",
+        total, unused, total - unused,
+        total ? (total - unused) * 100L / total : 0L);
+    putrow(5, line, 0);
     if (help_on) {
-        putrow(5, "Keys: q quit  SPACE refresh  ^L redraw  I hide/show idle", 1);
-        putrow(7, "s change refresh delay (seconds)   o choose sort column", 0);
-        putrow(8, "P interval CPU time   T total CPU time   N PID   M data size", 0);
-        putrow(10, "Order: 0 PID  1 UID  2 PR  3 NI  4 TEXT  5 DATA  6 STACK", 0);
-        putrow(11, "       7 state  8 TIME  9 DTIME  10 COMMAND", 0);
-        putrow(13, "TIME is user + system CPU seconds; DTIME is since last sample.", 0);
-        putrow(14, "An s after state means swapped out. ? means unavailable data.", 0);
-        putrow(16, "h or ? closes help. Terminal size changes are automatic.", 0);
+        putrow(6, "Keys: q quit  SPACE refresh  ^L redraw  I hide/show idle", 1);
+        putrow(8, "s change refresh delay (seconds)   o choose sort column", 0);
+        putrow(9, "P CPU% then TIME   T total CPU time   N PID   M data size", 0);
+        putrow(10, "v other columns when too narrow for all   c hide/show arguments", 0);
+        putrow(12, "Order: 0 PID  1 UID  2 PR  3 NI  4 TEXT  5 DATA  6 STK", 0);
+        putrow(13, "       7 S  8 TIME  9 CPU%  10 COMMAND", 0);
+        y = 15 + legend_rows(15, 1);
+        putrow(y + 1, "h or ? closes help. Terminal size changes are automatic.", 0);
     } else {
-        putrow(5, status_text, 0);
-        putrow(6, "  PID USER      PR  NI  TEXT  DATA STACK S     TIME   DTIME COMMAND ", 1);
+        putrow(STATUSROW, status_text, 0);
+        layout(screen_cols - 1, view);
+        heading(line, sizeof(line));
+        putrow(HEADROW, line, 1);
         for (i = 0; i < count; i++) row_index[i] = i;
         qsort((char *)row_index, count, sizeof(*row_index), compare);
-        shown = 0;
-        for (i = 0, y = FIRSTPROC; i < count && y < screen_rows; i++) {
+        /* The legend never costs a small screen its process rows. */
+        bottom = screen_rows;
+        i = legend_rows(0, 0);
+        if (screen_rows >= FIRSTPROC + WEBROWS + 1 + i) {
+            bottom -= i;
+            legend_rows(bottom, 1);
+        }
+        eligible = 0;
+        for (i = 0; i < count; i++) {
+            r = &rows[i];
+            if (showidle || r->delta || r->state == 'R') eligible++;
+        }
+        /* When some processes are left out, the last row says how many. */
+        want = eligible;
+        if (limit && limit < want) want = limit;
+        if (want > bottom - FIRSTPROC) want = bottom - FIRSTPROC;
+        if (want < eligible && want > bottom - FIRSTPROC - 1)
+            want = bottom - FIRSTPROC - 1;
+        eligible -= want;
+        when.hz = hz;
+        when.span = interval_ticks;
+        when.now = clock_now;
+        when.boot = boottime.tv_sec;
+        y = FIRSTPROC;
+        for (i = 0; i < count && want > 0; i++) {
             r = &rows[row_index[i]];
             if (!showidle && r->delta == 0 && r->state != 'R') continue;
-            if (limit && shown >= limit) break;
-            /* The process-row layout never changes. Typed appends avoid
-             * reparsing two printf formats for every process on every frame.
-             * Each call still states the field width beside its value. */
-            line_start(&row_text, line, sizeof(line));
-            line_number(&row_text, r->pid, 5);
-            line_character(&row_text, ' ');
-            line_text(&row_text, username(r->uid), -8, 8);
-            line_number(&row_text, r->pri, 4);
-            line_number(&row_text, r->nice, 4);
-            line_text(&row_text,
-                fixed(field[0], (unsigned long)r->text, 16L, 1), 5, 0);
-            line_character(&row_text, 'K');
-            line_text(&row_text,
-                fixed(field[0], (unsigned long)r->data, 16L, 1), 5, 0);
-            line_character(&row_text, 'K');
-            line_text(&row_text,
-                fixed(field[0], (unsigned long)r->stack, 16L, 1), 5, 0);
-            line_character(&row_text, 'K');
-            line_character(&row_text, ' ');
-            line_character(&row_text, r->state);
-            line_character(&row_text, r->swapped ? 's' : ' ');
-            if (r->valid) {
-                line_text(&row_text,
-                    fixed(field[0], (unsigned long)r->ticks,
-                        (unsigned long)hz, 2), 8, 0);
-                line_character(&row_text, ' ');
-                line_text(&row_text, interval_valid ?
-                    fixed(field[0], (unsigned long)r->delta,
-                        (unsigned long)hz, 2) : "-", 7, 0);
-            } else line_text(&row_text, "       ?       ?", 0, 0);
-            line_character(&row_text, ' ');
-            line_text(&row_text, r->command, 0, 0);
-            line_finish(&row_text);
+            /* Typed appends avoid reparsing a printf format for every
+             * process on every frame; see format_row() in row.h. */
+            format_row(line, sizeof(line), r, &when, show_arguments ?
+                arguments(r, argument_room(r)) : (char *)0);
             putrow(y++, line, 0);
-            shown++;
+            want--;
+        }
+        if (eligible > 0) {
+            sprintf(line, "... %d more process%s; sorted by %s", eligible,
+                eligible == 1 ? "" : "es", order_name[order]);
+            putrow(y, line, 0);
         }
     }
     screen_finish();
@@ -798,7 +948,7 @@ int size;
     answer[0] = 0;
     while (!want_quit && !want_resize) {
         sprintf(line, "%s%s", label, answer);
-        putrow(5, line, 0);
+        putrow(STATUSROW, line, 0);
         screen_flush();
         c = keywait(1000000L);
         if (c == '\r' || c == '\n') return n > 0;
@@ -858,7 +1008,7 @@ usage()
 {
     fprintf(stderr, "usage: tmog [-s seconds] [-o column] [-n rows] [-I] [-h]\n");
     fprintf(stderr, "  -s  refresh interval, 0.1 to 1800 seconds (default 1)\n");
-    fprintf(stderr, "  -o  sort column 0..10; default 9 (DTIME then TIME)\n");
+    fprintf(stderr, "  -o  sort column 0..10; default 9 (CPU%% then TIME)\n");
     fprintf(stderr, "  -n  maximum processes displayed (0 fills the screen)\n");
     fprintf(stderr, "  -I  initially hide idle processes; h shows interactive help\n");
 }
@@ -922,6 +1072,8 @@ char **argv;
             switch (c) {
             case 'h': case '?': help_on = !help_on; break;
             case 'I': case 'i': showidle = !showidle; break;
+            case 'v': case 'V': view = !view; break;
+            case 'c': case 'C': show_arguments = !show_arguments; break;
             case 'P': order = 9; break;
             case 'T': order = 8; break;
             case 'N': order = 0; break;

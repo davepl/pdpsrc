@@ -13,7 +13,10 @@
 
 #define MAXCOLS 160
 #define MAXROWS 50
-#define MAXCELLS 5000
+/* The image of the largest screen is 8000 bytes of the 64 KiB data space.
+ * A program that cannot spare a large screen's image gets this many cells
+ * instead, which costs a wide screen its lowest rows. */
+#define FEWCELLS 5000
 
 /* libtermcap uses these historical globals for cursor compensation and
  * padding. tputs honors terminal delays; plain fputs would print them. */
@@ -147,12 +150,15 @@ screen_start()
     if (width < 1) width = 1;
     if (height < 1) height = 1;
     /* Clamp each factor first: even their product then fits in a PDP-11
-     * signed int (160 * 50).  The single cache can never exceed 5000
+     * signed int (160 * 50).  The single cache can never exceed 8000
      * bytes, independently of a huge xterm entry or reported window. */
-    if (width * height > MAXCELLS) height = MAXCELLS / width;
     if (!image || width != screen_cols || height != screen_rows) {
         if (image) free(image);
         image = (char *)malloc(width * height);
+        if (!image && width * height > FEWCELLS) {
+            height = FEWCELLS / width;
+            image = (char *)malloc(width * height);
+        }
         if (!image) {
             screen_error = "not enough data space for the screen";
             return 0;

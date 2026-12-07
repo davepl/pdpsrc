@@ -7,6 +7,57 @@ then, and the raw logs, series scripts and build notes are kept as recorded:
 they show this program as `./top`, `./final/top` and `./pr13/top`, built
 from `top.c` in `bsd/top`.
 
+The display was changed to webtop's later the same day: integer summary
+lines, nineteen process columns chosen to fit the screen's width, and CPU%
+in place of DTIME. COMMAND then gained each program's arguments. **Nothing
+below has been measured again since.** Every figure is that of the earlier
+build, and five things are known to differ:
+
+- **Size.** On a stock patch-level 481 system the stripped executable grew
+  from 34,780 to 38,400 bytes with the webtop display (text 30,592 to
+  33,472, data 4,172 to 4,912, BSS 5,902 to 6,360), to 39,500 with
+  arguments, and to 39,564 with the full-height screen (text 34,624, data
+  4,924, BSS 7,448). It was 494 bytes smaller than that system's
+  `/usr/ucb/top` and is now 670 bytes larger. Of the
+  BSS, 1,088 bytes are the stack image and the argument text. A process
+  row grew from 98 to 120 bytes and a process-slot history entry from 12
+  to 20.
+- **Arguments.** Drawing now makes one seek and one read of at most 1024
+  bytes for each process row on the screen whose COMMAND has room after
+  the name: from memory, or from the swap device for a swapped-out
+  process. That is up to 16 reads a frame on an 80x24 screen, and none
+  with arguments hidden (the c key), and up to 38 on a 50-row screen.
+  Their cost has not been measured.
+- **Screen.** The screen image was limited to 5,000 bytes, which cost a
+  screen wider than 100 columns its lowest rows: 37 of 50 at 132 columns
+  and 31 at 160. It is now as large as the screen, up to 160 by 50, or
+  8,000 bytes. An 80x24 screen still takes 1,920. On the simulated stock
+  system, with 14 processes, tmog's own DATA column read 24K at 80x24,
+  29K at 132x50 and 30K at 160x50. When the larger image cannot be
+  allocated, the 5,000-byte one is used as before. Not measured on
+  minerva, where the earlier build's 34,304 bytes of data plus stack
+  left about 31,000 of the 64 KiB unused.
+- **The forced-request workload.** A refresh requested within the same
+  clock tick as the previous sample now keeps that sample instead of
+  reading the process table again: a per-process CPU% needs an interval to
+  divide by. A forced request cost the earlier build about 2.8 ms of CPU
+  on minerva, a sixth of a clock tick, so several can fall within one
+  tick. A count of forced requests therefore no longer counts samples, and
+  the forced-request CPU figures cannot be compared with a new run.
+- **Formatting.** The rounding fixed-point formatter went with the
+  decimals it printed, and so did its 88 golden cases and its arithmetic
+  oracle. The checks of the process table are described in
+  [tests/README](tests/README).
+
+No timing comparison could be made away from minerva. On a simulated stock
+system, with 22 processes and ten refreshes a second for 90 seconds, the
+earlier and the new build were each charged 0.0 seconds of CPU in both of
+two alternating runs, which is below what the accounting clock resolves.
+The pseudo-terminal observer does not run on that system's kernel. A sample
+makes the same system calls as before: the added columns come from the
+user-area prefix that was already being read. Drawing does not: see
+Arguments above.
+
 The selected build is **34,594 bytes, 11.1% smaller than `/usr/ucb/top`**.
 It uses **60.9% less CPU for 3,000 forced refresh requests** and **36.1%
 less observed data plus stack** than the reference in the matched trials.

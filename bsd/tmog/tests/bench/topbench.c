@@ -19,7 +19,7 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <sys/select.h>
-#include <sys/signal.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

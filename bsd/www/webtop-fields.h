@@ -1,4 +1,7 @@
-/* Shared with the native/host tests. Keep arithmetic within PDP-11 longs. */
+/* Shared with the native/host tests. Keep arithmetic within PDP-11 longs.
+ * tmog shows this table on a terminal, and its row test (../tmog/tests)
+ * uses process_row() as the oracle: change a column here and in
+ * ../tmog/row.h together. */
 static long sample_ticks(sec, usec, hz)
 long sec, usec;
 int hz;

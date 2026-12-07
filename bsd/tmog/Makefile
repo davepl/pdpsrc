@@ -17,7 +17,7 @@ tmog: tmog.o screen.o
 	cp tmog tmog.debug
 	strip tmog
 
-tmog.o: tmog.c screen.h format.h ../pdp11_unistd.h
+tmog.o: tmog.c screen.h format.h row.h ../pdp11_unistd.h
 	$(CC) $(CFLAGS) -c tmog.c
 
 screen.o: screen.c screen.h

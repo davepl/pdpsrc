@@ -5,7 +5,7 @@
  * reused before we signal/reap it. One zombie is intentional until then.
  */
 #include <sys/types.h>
-#include <sys/signal.h>
+#include <signal.h>
 #include <sys/errno.h>
 #include <stdio.h>
 #include <stdlib.h>

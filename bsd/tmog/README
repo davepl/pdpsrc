@@ -51,43 +51,142 @@ running kernel. See PERFORMANCE.md for current results and their scope.
 
 Reading the display
 -------------------
-The display follows the supplied mentec reference: hostname, time, uptime,
-logged-in users and load averages; task states; CPU states; memory; swap;
-a status line; a reverse-video heading; then the process rows:
+The display is the one webtop publishes on the web page (../www/webtop.c):
+the same summary lines, columns and spellings, fitted to the terminal.
 
-    PID USER      PR  NI  TEXT  DATA STACK S     TIME   DTIME COMMAND
+    minerva - 14:28:39 PST up 4d 06:20, 1 user
+    Load average: 0.72, 0.52, 0.10     CPU sampled over 1.0 seconds
+    Tasks:  32 total, 1 running, 31 sleeping, 0 stopped, 0 zombie
+    Cpu  :   0.0% us,   0.0% ni,   3.1% sy,  96.8% id
+    Mem  :  4088K total,  1215K free,  2873K used (70%)
+    Swap :  8359K total,  6876K free,  1483K used (17%)
 
-TIME is cumulative user + system CPU time in seconds, excluding children.
-DTIME is CPU seconds since the preceding sample. The first display appears
-immediately with identities, cumulative accounting and memory information.
-CPU percentages say "waiting for interval sample" and DTIME is "-" until
-an interval exists. Newly seen processes start with zero DTIME until they
-have a preceding observation. PID and start time distinguish a reused
+      PID USER      PR  NI TEXT DATA  STK S M  CPU%      TIME TTY  COMMAND
+    28881 root      26   0   27   15    4 S C   0.0      0.78 p0   telnetd
+      373 root      30   0   16    4    1 S C   0.0      0.00 cons sh -c sleep 901;
+
+The line under Swap is blank on the web page. Here it also carries prompts
+and their error messages. The clock is the machine's own, with its zone:
+webtop is read from anywhere and prints UTC. COMMAND follows a program's
+name with its arguments, which the web page leaves out (see "COMMAND and
+arguments" below). Everything else is the same text: with every column on
+screen, a row is byte for byte the row that webtop's formatter prints for
+that process, up to the end of the program's name.
+
+The nineteen columns, in webtop's order:
+
+    PID PPID USER PR NI TEXT DATA STK S M CPU% TIME AGE TTY FD R/s W/s I/D OVL
+
+followed by COMMAND. TEXT, DATA and STK are whole KiB (1024 bytes), from
+64-byte kernel clicks. S is the kernel's process state: R running, S
+sleeping, W waiting, I being created, T stopped, Z zombie. M says where the
+process is: C in core, S swapped out. CPU% is the share of the last
+interval this process used. TIME is its cumulative user + system CPU time
+in seconds and hundredths, excluding children, or hours (h) once that no
+longer fits. AGE is the time since it started, in its two largest units.
+TTY is the controlling terminal with the tty prefix left off (cons for the
+console). FD counts open descriptors. R/s and W/s are block reads and
+writes per second over the interval (k for thousands). I/D is Y for
+separate instruction and data spaces, N for combined. OVL is the current
+overlay of an overlaid program.
+
+A dash means there is nothing to show: no terminal, no overlay, or no
+interval yet. A question mark means the value could not be established:
+the user area could not be read consistently, the terminal has no name in
+/dev, or the start time is later than now or earlier than boot. Processes
+can exit or move while tmog reads memory; such entries become
+[unavailable] and do not abort the monitor. A zombie has no user area, so
+it shows only its PID, parent, owner and exit accounting.
+
+The first display appears immediately with identities, sizes and
+cumulative times. Rates need two observations: until then the Cpu line
+says "waiting for interval sample", the second line omits the interval,
+and CPU%, R/s and W/s show a dash. A process seen for the first time shows
+a dash for one interval. PID and start time distinguish a reused
 process-table slot from its previous occupant.
 
-Memory columns are KiB (1024 bytes). Process segment sizes come from
-64-byte kernel clicks; swap allocation uses 512-byte blocks. Used memory
-includes the kernel and other allocations, so it is not the sum of the
-displayed process sizes.
+Used memory includes the kernel and other allocations, so it is not the
+sum of the displayed process sizes. Swap allocation uses 512-byte blocks.
 
-States are R for running/runnable, S for sleeping/waiting, T for stopped,
-and Z for zombie. A following 's' means the process is swapped out. '?' in
-the time fields means that its user area could not be read consistently.
-Processes can exit or move while tmog reads memory; such entries do not
-abort the monitor. Zombie exit accounting is handled separately because
-the kernel reuses parts of a zombie's process structure for different data.
+When there are more processes than rows, the last row counts the rest and
+names the sort order:
+
+    ... 10 more processes; sorted by CPU%, then TIME
 
 Terminal size
 -------------
-The first line uses a compact layout when the full summary will not fit.
-Rows adapt to the terminal, and -n can limit the number of displayed
-processes. The last column is left unused so output cannot wrap or scroll
-at the right margin. Large terminals are capped at 160 columns, 50 rows
-and 5000 cells to conserve the PDP-11's data address space.
+webtop's table is 118 columns wide: 102 of fields and 16 for COMMAND. tmog
+shows as many of the fields as the screen has room for, always in webtop's
+order, and COMMAND takes whatever is left at the right. COMMAND never has
+less than webtop's 16 columns.
+
+At 80 columns the table is
+
+      PID USER      PR  NI TEXT DATA  STK S M  CPU%      TIME TTY  COMMAND
+
+and pressing v exchanges it for the other half of the information:
+
+      PID  PPID USER     S M      AGE TTY   FD   R/s   W/s I/D OVL COMMAND
+
+Each fills the 80 columns exactly, and between them they show every column
+on a terminal that cannot grow. A wider screen adds PPID, AGE, FD, R/s,
+W/s, I/D and OVL in that order as each fits; from 119 columns all nineteen
+are shown and v makes no difference. Beyond that the extra width goes to
+COMMAND: 29 characters at 132 columns, 57 at 160. A narrower screen drops
+columns from the other end, down to PID, USER, S, CPU% and COMMAND at 40
+columns.
+
+COMMAND and arguments
+---------------------
+COMMAND is the name the kernel keeps for the program, up to 63 characters,
+followed by the arguments the program was started with, as far as the
+column reaches. The same process at 80 and at 132 columns:
+
+    sh -c sleep 901;
+    sh -c sleep 901; echo done
+
+c hides the arguments and shows them again.
+
+The kernel's tables hold only the name. The arguments are where exec put
+them, at the top of each process's own stack, and tmog reads them from
+there as ps does: from memory, or from the swap device when the process is
+swapped out. It reads them when a row is drawn and only for the rows on
+screen, one read of at most 1024 bytes for each. What follows from that:
+
+  - A program started with more than about 1000 bytes of arguments and
+    environment together shows its name alone. ps examines the same 1024
+    bytes and has the same limit.
+  - tmog shows arguments only where it finds the whole of what exec
+    built: the two pointer lists, each pointer inside the strings, and
+    the first string where the lists end. A program that has written over
+    that part of its stack shows its name alone. One that has rewritten
+    the strings themselves shows what it wrote.
+  - Unlike ps, tmog does not stop at the first "=": dd if=/dev/rmt0 of=x
+    keeps its arguments.
+  - Characters other than printable ASCII are shown as ?.
+  - Any user who can run tmog sees every process's arguments, as with
+    ps -ax. c changes only what your own screen shows.
+
+webtop's page still shows the name only.
+
+The first line uses a shorter form when the full one will not fit, and
+the second leaves out the sampled interval. Rows adapt to the terminal,
+and -n can limit the number of displayed processes. The last column is
+left unused so output cannot wrap or scroll at the right margin. A
+terminal larger than 160 columns by 50 rows is used up to that size. The
+image of such a screen takes 8000 bytes of the PDP-11's 64 KiB data
+address space; if they cannot be had, a screen over 5000 cells is drawn
+on its upper rows only, as many as 5000 cells allow.
+
+webtop's four-line legend is drawn at the foot of the screen only when the
+screen is tall enough for the web page's 22 process rows as well: 35 rows
+at 99 columns or more, and up to 37 on a narrower screen, where its two
+longest lines have to be split. On a smaller screen every row goes to
+processes, and the legend is on the help screen (h).
 
 SIGWINCH rebuilds the bounded screen cache after a size change. Quit,
 Ctrl-C, termination and handled runtime errors restore the original
-terminal settings. A terminal smaller than 40 columns by 9 rows gets a
+terminal settings. A terminal smaller than 40 columns by 10 rows gets a
 resize notice instead of a clipped process table.
 
 The mentec telnetd accepts NAWS (Negotiate About Window Size) but does not
@@ -106,7 +205,7 @@ Use stty size to inspect the size that the PDP actually sees.
 Options and keys
 ----------------
     -s seconds    Refresh interval, 0.1 to 1800 seconds (default 1).
-    -o column     Sort column, 0..10 (default 9, DTIME then TIME).
+    -o column     Sort column, 0..10 (default 9, CPU% then TIME).
     -n rows       Maximum processes shown (0 fills the screen).
     -I            Initially hide idle processes.
     -h            Print command-line help.
@@ -115,7 +214,9 @@ Options and keys
     Space         Refresh now.
     Ctrl-L        Redraw.
     I or i        Toggle idle processes.
-    P             Sort by DTIME, then TIME.
+    v             Show the other columns, on a screen too narrow for all.
+    c             Hide or show the arguments in COMMAND.
+    P             Sort by CPU%, then TIME.
     T             Sort by cumulative TIME.
     N             Sort by PID.
     M             Sort by data size.
@@ -124,7 +225,10 @@ Options and keys
     h or ?        Toggle interactive help.
 
 Sort columns: 0 PID, 1 numeric UID, 2 priority, 3 nice, 4 text size,
-5 data size, 6 stack size, 7 state, 8 TIME, 9 DTIME, 10 command.
+5 data size, 6 stack size, 7 state, 8 TIME, 9 CPU%, 10 command.
+The numbers are those of earlier versions, where 9 was DTIME: CPU% is the
+same interval's CPU time as a share of the interval, so the order is too.
+An idle process is one that used no CPU in the interval and is not running.
 
 How the implementation works
 ----------------------------
@@ -142,13 +246,26 @@ the renderer does not assume ANSI escapes.
 
 Sampling and display need different representations. The kernel has a
 fixed number of process slots, but only occupied slots need display rows.
-The history array remembers each slot's last identity and CPU time. Sorts
-move short indices into the display rows, avoiding repeated copies of
-command names and accounting fields.
+The history array remembers each slot's last identity, CPU time and block
+I/O counts. Sorts move short indices into the display rows, avoiding
+repeated copies of command names and accounting fields.
+
+Arguments are the one thing read outside a sample. A process's stack is
+its own to change, so stack_arguments() in row.h trusts nothing it has not
+checked: it looks for the layout that execve() builds (sys/kern_exec.c),
+allowing for the one word the C startup code replaces (crt0.s stores the
+address of the environment list where the argument count was). The text is
+then taken from the strings in the order exec packed them, not through the
+pointers, because programs reuse those: the Bourne shell stores argv[0]
+over the pointer to each option it takes, and sh -c date would otherwise
+read as "sh sh". The process may also have exited or moved since the
+sample; memory that no longer holds that layout yields no arguments.
 
 A sample first reads the kernel process table, then the necessary prefix
-of each user area. The user area's owning-slot pointer is checked before
-its accounting is accepted. After all user areas have been read, tmog reads
+of each user area. That one read also supplies the open descriptors, the
+controlling terminal, the overlay state and the block I/O counts, so the
+added columns cost no further system calls. The user area's owning-slot
+pointer is checked before its accounting is accepted. After all user areas have been read, tmog reads
 the relevant process-table prefix again into the same buffer and validates
 each row's PID, address and RAM/swap location. This batches the consistency
 checks into one final read instead of seeking and reading once per process.
@@ -159,9 +276,11 @@ not an atomic snapshot that stops other processes.
 
 The kernel symbols _proc, _nproc, _hz and _cp_time are resolved once from
 /unix and read through /dev/kmem. User areas come from /dev/mem or
-/dev/swap. sysctl supplies boot time, physical memory and allocation maps;
-getloadavg supplies load averages. On this 2.11BSD interface, successful
-sysctl calls return a byte count rather than zero.
+/dev/swap. sysctl supplies boot time, physical memory, allocation maps and
+load averages. On this 2.11BSD interface, successful sysctl calls return a
+byte count rather than zero. Terminal names come from one bounded pass over
+/dev at startup, after the kmem group has been given up; no terminal is
+opened.
 
 The login count rereads utmp on every refresh but keeps its file stream
 open, as the system top does. Login/logout normally update records in
@@ -171,26 +290,31 @@ An initial open failure is retried. If an administrator replaces utmp
 with a different file, restart tmog so it opens the replacement; an open
 descriptor continues to refer to the original file.
 
-CPU, memory and process-time fields use integer fixed-point formatting.
-Separating the integer part from the remainder before scaling prevents
-large counters from overflowing. Quotients are reused rather than asking
-the native compiler to repeat a software division for the remainder.
-Powers of two use exact shifts and masks, and decimal rounding carries
-into the integer part when necessary. Decimal conversion starts with 32-bit
-arithmetic only when needed, then finishes with native 16-bit operations
-once the integer part fits. This does not limit the displayed counter.
-Long sampling gaps scale down both
-sides of a CPU ratio before multiplication. A forced refresh within the
-same kernel clock tick retains the last measured CPU percentage.
+Every number on the screen is integer arithmetic, truncated as webtop
+truncates it; nothing uses floating point. The kernel charges each clock
+tick to one of its four CPU states, so their sum is the length of the
+interval, and a process's CPU% is its own ticks over that sum. Each user
+area is read at its own moment, so a busy process can gain a tick on the
+clock; that is shown as 100%. Rates multiply only the remainder of their
+division, and a very long interval is scaled down together with it, so a
+32-bit long cannot overflow. An idle process, which is most of them,
+returns zero before any long arithmetic. The block I/O rates are divided
+only for rows that reach a screen showing them. Decimal conversion starts
+with 32-bit division only while a value needs it, then finishes with
+native 16-bit operations. A refresh forced within the same kernel clock
+tick has no interval to divide by: the previous observation, less than a
+tick old, is kept whole.
 
-The process-row layout is fixed, so format.h appends typed fields directly
-to one bounded line instead of interpreting two printf formats for each
-process. Field widths remain next to the values in draw(), and every append
-reserves the terminating NUL byte. Summary and error messages still use
-printf where the extra formatting machinery is useful.
+The table's columns are data: row.h lists them once, with their widths,
+and a layout pass chooses which fit the screen. format.h then appends
+typed fields directly to one bounded line instead of interpreting a printf
+format for each process. Each field is written to a small cell and padded
+to its column, and every append reserves the terminating NUL byte. Summary
+and error messages still use printf where the extra formatting machinery
+is useful.
 
 Header text is cached only while all its inputs match: current time, user
-count, load values and query status, and terminal width. Each refresh still
+count, load values and query status, sampled interval, and terminal width. Each refresh still
 samples those inputs. This saves repeated formatting during rapid manual
 refreshes; the clock normally invalidates it on every one-second update.
 
@@ -214,21 +338,29 @@ On a modern development host, run from bsd/tmog:
 The tests compile the actual renderer with fake terminal services and
 check the resulting characters and attributes. They cover changed spans,
 disappearing rows, 200 randomized frames, resizing, allocation failures
-and terminal restoration. The actual fixed-point formatter is also tested
-against 88 explicit expected results, including rounding boundaries and
-the largest unsigned 32-bit counters. Further checks exhaust the signed
-16-bit integer range for row fields, compare 128 complete rows with the
-former layout, and verify header-cache invalidation. An optional independent
-64-bit oracle checks 274,630 fixed-point results. Host tests do not replace
-native tests of narrower integer types and library behavior.
+and terminal restoration. The process-table test includes the production
+row.h and compares 576 complete rows, byte for byte, with what webtop's own
+process_row() prints for the same processes: zombies, unreadable user
+areas, swapped and stopped processes, every field at its widest, four
+clock rates and four interval lengths. It also spells out the 80-column
+layouts of both views, checks every width from 40 to 170 columns, and
+checks the rate, age and terminal-name helpers against webtop's. For
+arguments it builds stacks by the kernel's own steps, as exec leaves them
+and as a running C program has them, and checks what is recovered whole,
+clipped, after the Bourne shell's rearrangement, from damaged stacks and
+from random memory. Further
+checks exhaust the signed 16-bit integer range for row fields, cover
+32-bit values, and verify header-cache invalidation. Host tests do not
+replace native tests of narrower integer types and library behavior.
 
-Run numeric and row-formatting checks on 2.11BSD with:
+Run the numeric and process-table checks on 2.11BSD with:
 
     /bin/sh tests/native-format.sh
 
 The script uses the native compiler and libc, keeps generated files in a
-private temporary directory, and cleans up when it finishes. See
-tests/README for the distinction between host and native checks.
+private temporary directory, and cleans up when it finishes. It needs the
+neighbouring www directory for webtop-fields.h. See tests/README for the
+distinction between host and native checks.
 
 tests/README.workload describes an opt-in native test with more than 32
 occupied processes, a stopped child, a zombie and ongoing process churn.
@@ -242,9 +374,10 @@ binaries with stripped binaries: debugging symbols increase file length
 but do not consume a running process's memory. Observed data + stack and
 native child CPU accounting measure different costs from executable size.
 
-PERFORMANCE.md records the current native checks and measurements.
-VALIDATION.md preserves the original curses implementation's test report;
-its old binary sizes and test counts do not describe this version.
+PERFORMANCE.md records native measurements of the build that preceded the
+webtop display; it says what has changed since. VALIDATION.md preserves
+the original curses implementation's test report; its old binary sizes and
+test counts do not describe this version.
 
 Attribution
 -----------

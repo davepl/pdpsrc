@@ -29,10 +29,41 @@ int value, width;
     assert(!strcmp(actual, expected));
 }
 
+/* line_long carries TIME's seconds and hours. Its values are the target's
+ * 32-bit longs, whatever a long is on the machine running this test. */
+static void
+expect_long(value, width)
+long value;
+int width;
+{
+    char actual[80], expected[80];
+    struct output_line out;
+    line_start(&out, actual, sizeof(actual));
+    line_character(&out, '[');
+    line_long(&out, value, width);
+    line_character(&out, ']');
+    line_finish(&out);
+    if (width < 0) sprintf(expected, "[%-*ld]", -width, value);
+    else sprintf(expected, "[%*ld]", width, value);
+    if (strcmp(actual, expected)) {
+        fprintf(stderr, "long field: value=%ld width=%d\n", value, width);
+        fprintf(stderr, "actual=<%s> expected=<%s>\n", actual, expected);
+    }
+    assert(!strcmp(actual, expected));
+}
+
 int
 main()
 {
     long value;
+    /* Where the digit count changes, and where the conversion leaves
+     * 32-bit division for native word arithmetic at 65535. */
+    static long long_edges[] = {
+        0L, 1L, 9L, 10L, 99L, 100L, 999L, 1000L, 9999L, 10000L, 32767L,
+        32768L, 65535L, 65536L, 99999L, 100000L, 655349L, 655350L, 655359L,
+        655360L, 999999L, 1000000L, 9999999L, 10000000L, 99999999L,
+        100000000L, 999999999L, 1000000000L, 2147483646L, 2147483647L
+    };
 #ifdef NATIVE
     /* Exhaustive host coverage is supplemented by native representation
      * boundaries. Avoid spending target time repeating every interior value. */
@@ -58,6 +89,19 @@ main()
         expect_fields((int)value, 4);
         expect_fields((int)value, -8);
     }
+#endif
+    for (i = 0; i < (int)(sizeof(long_edges) / sizeof(long_edges[0])); i++) {
+        expect_long(long_edges[i], 0);
+        expect_long(long_edges[i], 9);
+        expect_long(long_edges[i], -12);
+        expect_long(-long_edges[i], 0);
+        expect_long(-long_edges[i], 12);
+    }
+    expect_long(-2147483647L - 1L, 0);
+#ifndef NATIVE
+    /* A prime stride visits every residue of the divisions involved. */
+    for (value = -2147483647L; value <= 2147483647L - 9973L; value += 9973L)
+        expect_long(value, 0);
 #endif
     for (i = 0; i < 4; i++)
         for (width = -10; width <= 10; width++)
@@ -102,9 +146,9 @@ main()
         for (i = 8 + size; i < (int)sizeof(storage); i++) assert(storage[i] == 'Z');
     }
 #ifdef NATIVE
-    puts("typed-row native tests passed: signed16 boundaries, padding, precision, bounds");
+    puts("typed-row native tests passed: signed16 and long boundaries, padding, precision, bounds");
 #else
-    puts("typed-row tests passed: full signed16 range, padding, precision, bounds");
+    puts("typed-row tests passed: full signed16 range, a stride of longs, padding, precision, bounds");
 #endif
     return 0;
 }
