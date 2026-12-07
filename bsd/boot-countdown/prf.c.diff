@@ -1,0 +1,79 @@
+*** prf.c.orig	Tue Nov 24 14:31:49 2026
+--- prf.c	Tue Nov 24 14:34:42 2026
+***************
+*** 123,144 ****
+  	return(c);
+  }
+  
+  getchar2(t)
+  	int t;
+  {
+  	register c;
+  	int clks, olks;
+  
+  	KLADDR->dlrcsr = DL_RE;
+! 	*LKS = 0;
+  	clks = 0x80;
+  	while ((KLADDR->dlrcsr & DL_RDONE) == 0) {
+  		olks = clks;
+  		clks = *LKS;
+  		if (~olks & clks & 0x80) {
+  			*LKS = 0;
+  			if ((--t) == 0) return (-1);
+! 		}
+  		continue;
+  	}
+  	c = KLADDR->dlrbuf & 0177;
+--- 123,174 ----
+  	return(c);
+  }
+  
++ /*
++  * Read a character, giving up after t ticks of the line clock.
++  *
++  * A tick is seen as bit 7 of LKS, the clock monitor bit, going from 0
++  * to 1.  DEC's processors that run this system all have that bit, but
++  * not every processor does (a Mentec board keeps the kernel's clock
++  * running yet never shows a tick here), and on a Q-bus machine the
++  * clock can be switched off at the front panel.  The time-out would
++  * then never come, so until a tick has been seen the wait is also
++  * limited to NOTICK passes through the loop.  That is only roughly a
++  * time (by instruction count, something under a second on an 11/73;
++  * it has not been timed), but it ends.
++  *
++  * Where the bit exists it is set by the time we get here and it clears
++  * when written; a machine that shows both is trusted at once and is
++  * timed exactly as before.
++  */
++ #define	NOTICK	30000
++ 
+  getchar2(t)
+  	int t;
+  {
+  	register c;
++ 	register int n;
+  	int clks, olks;
++ 	static int ticking = 0;		/* LKS has been seen to tick */
+  
+  	KLADDR->dlrcsr = DL_RE;
+! 	if (ticking == 0) {
+! 		c = *LKS & 0x80;
+! 		*LKS = 0;
+! 		if (c && (*LKS & 0x80) == 0)
+! 			ticking = 1;
+! 	} else
+! 		*LKS = 0;
+  	clks = 0x80;
++ 	n = 0;
+  	while ((KLADDR->dlrcsr & DL_RDONE) == 0) {
+  		olks = clks;
+  		clks = *LKS;
+  		if (~olks & clks & 0x80) {
++ 			ticking = 1;
+  			*LKS = 0;
+  			if ((--t) == 0) return (-1);
+! 		} else if (ticking == 0 && ++n == NOTICK)
+! 			return (-1);
+  		continue;
+  	}
+  	c = KLADDR->dlrbuf & 0177;
