@@ -2,74 +2,42 @@
 
 Install prebuilt software on a PDP-11 running 2.11BSD with `dpak install sine`. The split-I/D client reads the catalog one line at a time and verifies package downloads before installing them under `/usr/local`.
 
-## GitHub release binaries
-
-Use [GitHub Releases](https://github.com/davepl/pdpsrc/releases) to download the
-versioned native 2.11BSD executable and its `SHA256SUMS`. Verify both on a
-modern computer with `shasum -a 256 -c SHA256SUMS`, transfer the executable in
-binary mode, and make it executable on the PDP-11.
-
-For maintainers: after the native build and signed catalog have been tested,
-commit the matching `repository/dpak`, `repository/dpak-VERSION.bin`,
-`repository/INDEX`, and `repository/INDEX.sig`. Tag that commit as
-`dpak-vVERSION` and push the tag. The release workflow checks the source
-version, catalog signature, executable format, and binary hash before
-publishing. It does not build or run the executable, so run `dpak --version`
-on 2.11BSD before tagging. To retry a failed publication, run the workflow
-manually with the existing tag; it will not overwrite an existing release.
-
 ## Bootstrap a PDP
 
-Choose either the prebuilt executable or the self-contained source script. Both install a native client with the same signing key. The FTP hostname is available on the local LAN. From elsewhere, use the GitHub release files over HTTPS and transfer them to the PDP in binary mode.
+### Option 1. Install the prebuilt executable
 
-### Option 1. Install the trusted binary
+1. **Download over HTTPS on your Mac or PC.** Open [GitHub Releases](https://github.com/davepl/pdpsrc/releases), choose the latest dpak release, and download the native PDP-11 executable and `SHA256SUMS` from its **Assets**. Download the executable itself, not the source archive. The PDP-11 does not need HTTPS support.
+2. **Verify, then rename the executable to `dpak`.** For example, for release 1.7, run this on a Mac from the download directory. Keep the original filename until the checksum passes:
 
-Download the **PDP-11 executable named dpak**. The public mirror URL is `https://pdp1173.com/dpak/dpak` and a [binary copy is checked into GitHub](repository/dpak). This is a native split-I/D 2.11BSD executable. It includes the default mirror address and its RSA public key. No compiler or separate key download is required. A configured `/usr/local/etc/dpak.pub` takes precedence for sites that use a different key.
+   ```sh
+   shasum -a 256 -c SHA256SUMS && mv dpak-1.7-pdp11-2.11bsd dpak
+   ```
 
-On the trusted LAN, log in as root, make the destination directory if needed and fetch the binary into a temporary name so an interrupted transfer leaves any installed client intact:
+   For a newer release, substitute the actual asset filename. On Windows, use `Get-FileHash -Algorithm SHA256 <filename>` in PowerShell and compare it with the matching entry in `SHA256SUMS` before renaming.
+3. **Copy `dpak` to a writable directory on the PDP-11.** Use your existing file-transfer method, such as a mounted share or serial ZMODEM. Transfer it as binary, without text or newline conversion.
+4. **Make it executable and install it.** On the PDP-11, log in as root and change to the directory containing the transferred file. Install beside the existing executable first so a failed version check leaves the old copy in place:
 
-```sh
-mkdir -p /usr/local/bin
-cd /usr/local/bin
-ftp -n ftp.pdp1173.com
-```
+   ```sh
+   mkdir -p /usr/local/bin && \
+       cp ./dpak /usr/local/bin/dpak.new && \
+       chmod 755 /usr/local/bin/dpak.new && \
+       /usr/local/bin/dpak.new --version && \
+       mv /usr/local/bin/dpak.new /usr/local/bin/dpak
+   ```
 
-At the FTP prompt:
+   Then refresh the package catalog:
 
-```text
-user anonymous guest
-binary
-get dpak dpak.new
-quit
-```
+   ```sh
+   /usr/local/bin/dpak update
+   ```
 
-After FTP reports a successful transfer, run:
+The standalone client is a split-I/D 2.11BSD executable with the default mirror address and RSA public key built in. No compiler or separate key download is required. A configured `/usr/local/etc/dpak.pub` takes precedence for sites that use a different key. The bootstrap binary is the trust anchor; once it is running, dpak authenticates the catalog and checks each downloaded package.
 
-```sh
-chmod 755 dpak.new
-./dpak.new --version && mv dpak.new dpak
-/usr/local/bin/dpak update
-/usr/local/bin/dpak install sine
-```
-
-The executable also runs from another directory as `./dpak`. If an older copy is already installed in `/usr/bin`, invoke the new one by its full path or replace the existing copy there. Package files still install under `/usr/local`. The normal shell PATH setup is below.
-
-The standalone binary in release 1.7 is 53,774 bytes. Its SHA-256 is `e11c432736c0eef1f01db3aa50bc27c2f89ce886104e05b68f4a375139115ea8`. On a Mac, use `shasum -a 256 dpak` before transferring it.
-
-The initial executable is the trust anchor. Use a trusted LAN for plain FTP, or download the GitHub binary over HTTPS on a modern machine and transfer it to the PDP in binary mode. Once running, dpak authenticates the catalog and checks each downloaded package. An altered bootstrap executable could skip those checks.
+If an older dpak is in `/usr/bin`, use the full path above or replace that copy so your shell does not keep finding the old version. Package files still install under `/usr/local`. The PATH setup is below.
 
 ### Option 2. Build dpak from source on the PDP
 
-Log in as root, change to a private writable directory, and run `ftp -n ftp.pdp1173.com`. Enter the following at the FTP prompt:
-
-```text
-user anonymous guest
-binary
-get bootstrap-source.sh
-quit
-```
-
-Review the script or compare it with the [GitHub source bootstrap](repository/bootstrap-source.sh) obtained over HTTPS. The script contains the complete C source, Makefile, public verification key, and manual. It uses the stock compiler, make, strip, and shell, with temporary build space under `/usr`. It downloads nothing and does not run a supplied binary. Run:
+Download the raw [source bootstrap script](https://raw.githubusercontent.com/davepl/pdpsrc/main/bsd/dpak/repository/bootstrap-source.sh) over HTTPS on your Mac or PC as `bootstrap-source.sh`, then transfer it to a private writable directory on the PDP-11. Review the script before you run it. It contains the complete C source, Makefile, public verification key, and manual. It uses the stock compiler, make, strip, and shell, with temporary build space under `/usr`. It downloads nothing and does not run a supplied binary. On the PDP, run as root:
 
 ```sh
 /bin/sh bootstrap-source.sh
@@ -170,7 +138,7 @@ Catalog and signature refreshes are quiet.
 
 ## Choose a mirror
 
-The default package repository is `http://pdp1173.com/dpak`. For a different mirror of the signed repository, put its base URL on one line in `/usr/local/etc/dpak.conf`. An absolute directory path selects a local copy of the repository and works offline. The FTP commands above fetch the initial installer. Routine `dpak` commands fetch packages from the configured HTTP mirror or local directory.
+The default package repository is `http://pdp1173.com/dpak`. For a different mirror of the signed repository, put its base URL on one line in `/usr/local/etc/dpak.conf`. An absolute directory path selects a local copy of the repository and works offline. The HTTPS download above is for bootstrapping on a modern computer. Routine `dpak` commands on the PDP-11 fetch packages from the configured HTTP mirror or local directory.
 
 ## Package manuals
 
@@ -210,3 +178,14 @@ python3 tools/deploy-ftp.py repository
 ```
 
 The first command verifies each live file over public IPv4 HTTP/1.0. The second tests active and passive FTP from the LAN. A GitHub push alone does not activate either mirror.
+
+### Publishing GitHub release assets
+
+After the native build and signed catalog have been tested,
+commit the matching `repository/dpak`, `repository/dpak-VERSION.bin`,
+`repository/INDEX`, and `repository/INDEX.sig`. Tag that commit as
+`dpak-vVERSION` and push the tag. The release workflow checks the source
+version, catalog signature, executable format, and binary hash before
+publishing. It does not build or run the executable, so run `dpak --version`
+on 2.11BSD before tagging. To retry a failed publication, run the workflow
+manually with the existing tag; it will not overwrite an existing release.
