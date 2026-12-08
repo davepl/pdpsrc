@@ -33,7 +33,18 @@ Install prebuilt software on a PDP-11 running 2.11BSD with `dpak install sine`. 
 
 The standalone client is a split-I/D 2.11BSD executable with the default mirror address and RSA public key built in. No compiler or separate key download is required. A configured `/usr/local/etc/dpak.pub` takes precedence for sites that use a different key. The bootstrap binary is the trust anchor; once it is running, dpak authenticates the catalog and checks each downloaded package.
 
-If an older dpak is in `/usr/bin`, use the full path above or replace that copy so your shell does not keep finding the old version. Package files still install under `/usr/local`. The PATH setup is below.
+If an older dpak is in `/usr/bin`, use the full path above or replace that copy so your shell does not keep finding the old version. Package files still install under `/usr/local`.
+
+#### Add /usr/local/bin to PATH
+
+To run `dpak` and installed programs by name, include `/usr/local/bin` in your shell's search path. For a basic `sh` or `ksh` setup, add these lines to the end of `~/.profile`:
+
+```sh
+PATH=/bin:/sbin:/usr/sbin:/etc:/usr/ucb:/usr/bin:/usr/local/bin
+export PATH
+```
+
+If you already have a customized `PATH`, keep its entries and add `/usr/local/bin` instead of replacing the whole list. Run the lines in your current shell to apply them now, or log out and back in. See the notes below for `csh`.
 
 ### Option 2. Build dpak from source on the PDP
 
