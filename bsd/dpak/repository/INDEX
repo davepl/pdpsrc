@@ -13,7 +13,7 @@ sieve	1.0	sieve-1.0.tar	18432	96b4b07ad2e03501afca8ff161d2621d7db0c7023e16924321
 sine	1.0.1	sine-1.0.1.tar	14336	c1665e6c067474282c0d7bc06c8ee37e7dd7ba04166697a1ebf0d84d620760fc	-	Animated out-of-phase sine waves for VT100 terminals
 smbd	1.0	smbd-1.0.tar	131584	0bac7ebeb1a36dd6648985cfeef53780125d21352679b52b7439f21b28f421dd	-	SMB 2.0.2 file server and password utility
 sudo	1.2	sudo-1.2.tar	159232	7b8cece51077277f2e9a3f913c9379439209d1578e76fea41418e1a59b40ee18	-	Policy-based sudo and visudo for split-I/D PDP-11s
-tmog	1.0	tmog-1.0.tar	38912	130a72be4acf47e0ae937e0182c9fa7f266702ec969c58a1883c7749c2f8b755	-	Interactive CPU, memory and process monitor
+tmog	1.1	tmog-1.1.tar	47104	27aa4996fe5e20c1d55bbd1d60262ecad255efd7fbf336d0d3d135dd1c358407	-	Interactive CPU, memory and process monitor
 tmux	1.1	tmux-1.1.tar	266240	4434f62cb5aa9695815f48e5a0a22d50766844208768bbfa9e21bb60722523eb	-	Terminal multiplexer with detachable shell sessions
 top	1.0	top-1.0.tar	39936	8df888e5ad0006536768d9287fa4c6ebd6e32795bce7fd863366c433eb8f0f82	-	Interactive CPU, memory and process monitor
 vmsieve	1.0	vmsieve-1.0.tar	24064	05f1ac89f7de96342257ebaf97787b7f27114eff93c406fec424e5697d17b569	-	Prime sieve using virtual-memory backing
