@@ -5,11 +5,13 @@
     ./pdpsync -n               show what would happen; change nothing
     ./pdpsync bsd/sudo         update only that part of the tree
     ./pdpsync -H mentec        update only that machine
+    ./pdpsync -H pdp1144       update the existing PDP-11/44 home mount
     ./pdpsync --verify         also look for files changed or lost on the PDP
 
 The PDPs export their home directories over NFS and this Mac mounts them;
 the copy is plain file I/O through those mounts.  A machine that is not
-mounted is mounted first; one that does not answer is skipped.
+mounted is normally mounted first; one that does not answer is skipped.
+The PDP-11/44 reuses the /home/dave automount at ~/mnt/pdp1144/dave.
 
 What is sent is the working tree as it stands, committed or not: every
 file git tracks plus new files it does not ignore.  Ignored files, which
@@ -49,6 +51,9 @@ TARGETS = {
                     mount="~/mnt/minerva", subdir="source/repos/pdpsrc"),
     "mentec": dict(server="mentec", export="/usr/dave",
                    mount="~/mnt/pdp", subdir="source/repos/pdpsrc"),
+    "pdp1144": dict(server="192.168.1.22", export="/home/dave",
+                    mount="~/mnt/pdp1144/dave", subdir="source/repos/pdpsrc",
+                    mounted_only=True),
 }
 
 # "soft" matters: a hard mount hangs for ever when the PDP is switched off.
@@ -170,6 +175,8 @@ def prepare(name, t):
         # Checked first: touching a dead hard mount would hang.
         raise Skip("%s does not answer on the NFS port (%s)" % (t["server"], e))
     if not os.path.ismount(mount):
+        if t.get("mounted_only"):
+            raise Skip("%s:%s is not mounted at %s" % (t["server"], t["export"], mount))
         os.makedirs(mount, exist_ok=True)
         cmd = ["mount", "-t", "nfs", "-o", MOUNT_OPTIONS,
                "%s:%s" % (t["server"], t["export"]), mount]

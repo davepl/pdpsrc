@@ -8,11 +8,13 @@ copy of pdpsync in it, and a plain directory standing in for the PDP's
 tree.  No real machine, mount or backup directory is touched.
 """
 import os
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(os.path.dirname(HERE), "pdpsync")
@@ -251,6 +253,30 @@ check(tree(pdp2) == before, "then nothing more to do", out)
 rc, out = run(dest=os.path.join(tmp, "nowhere"))
 check(rc == 1 and "SKIPPED" in out and not os.path.exists(os.path.join(tmp, "nowhere")),
       "a missing directory is skipped", out)
+
+# PDP-11/44 uses the home export under the parent directory, never /usr
+# or a local directory left behind when NFS is absent.
+sync = runpy.run_path(SCRIPT)
+p44 = sync["TARGETS"]["pdp1144"]
+mount44 = os.path.join(home, "mnt", "pdp1144", "dave")
+dest44 = os.path.join(mount44, "source", "repos", "pdpsrc")
+os.makedirs(dest44)
+with patch.dict(os.environ, {"HOME": home}), \
+     patch("socket.create_connection") as connect, \
+     patch("os.path.ismount", return_value=True) as mounted, \
+     patch("subprocess.run") as mount_cmd:
+    check(sync["prepare"]("pdp1144", p44) == dest44, "uses the 11/44 home mount")
+    connect.assert_called_once_with(("192.168.1.22", 2049), timeout=3)
+    mounted.assert_called_once_with(mount44)
+    mount_cmd.assert_not_called()
+    mounted.return_value = False
+    try:
+        sync["prepare"]("pdp1144", p44)
+    except sync["Skip"] as e:
+        check("/home/dave is not mounted" in str(e), "skips an absent 11/44 mount")
+    else:
+        check(False, "must not sync into the local mount directory")
+    mount_cmd.assert_not_called()
 
 shutil.rmtree(tmp)
 print("%d checks passed" % checks)
