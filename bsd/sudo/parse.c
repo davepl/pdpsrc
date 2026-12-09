@@ -439,6 +439,10 @@ int neg;
 			lp += 2;
 			continue;
 		}
+		if (c == '#') {
+			perr("'#' in a command must be written \\#");
+			return 0;
+		}
 		wordbuf[n++] = c;
 		lp++;
 	}
@@ -478,6 +482,16 @@ int neg;
 		}
 		if (c == '=') {
 			perr("'=' in command arguments must be written \\=");
+			return 0;
+		}
+		/*
+		 * readline() keeps a '#' that a digit follows, for user IDs.
+		 * Here it would become part of the arguments and silently
+		 * narrow the rule to them, so a comment meant to follow an
+		 * exclusion would undo it.
+		 */
+		if (c == '#') {
+			perr("'#' in command arguments must be written \\#");
 			return 0;
 		}
 		if (c == ' ' || c == '\t') {
@@ -1047,7 +1061,8 @@ int depth;
 	if ((fd = open(path, O_RDONLY, 0)) < 0)
 		return perr(errno == ENOENT ? "file does not exist" :
 		    "cannot open file");
-	if (checkperms && (why = secure_reason(fd)) != 0) {
+	if ((checkperms == 1 || (checkperms == 2 && depth > 0)) &&
+	    (why = secure_reason(fd)) != 0) {
 		close(fd);
 		return perr(why);
 	}
@@ -1164,9 +1179,12 @@ struct alias *a;
 }
 
 /*
- * Read a policy file and everything it includes.  With perms set, each
- * file must be owned by root and closed to other users.  Returns 0, or
- * -1 with parse_errfile, parse_errline and parse_errmsg describing why.
+ * Read a policy file and everything it includes.  With perms 1, each
+ * file must be owned by root and closed to other users.  With perms 2
+ * that is asked of the included files and directories only: visudo's
+ * copy of the policy file gets its owner and mode when it is installed.
+ * Returns 0, or -1 with parse_errfile, parse_errline and parse_errmsg
+ * describing why.
  */
 int
 sudoers_parse(path, perms)

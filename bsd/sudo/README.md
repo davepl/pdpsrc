@@ -53,7 +53,7 @@ dave        ALL = NOPASSWD: HALT, (daemon) /usr/sbin/lpc
 - **Password.** Read from `/dev/tty` with echo off, up to 127 characters, wiped after use. Three tries, two seconds after each failure, a five-minute timeout. The terminal is restored on interrupt and timeout. The password is asked for before a request is refused, so an unattended terminal reveals nothing about the policy. Each wrong password is logged as it is given, before the user is told, so interrupting sudo does not hide a guess.
 - **Timestamps.** `/var/run/sudo` must be a real directory owned by root with no access for others; a symbolic link or a looser directory is ignored. A ticket is honoured only if it is a single-link regular file owned by root, mode 0600, naming the same user and terminal and the account whose password was given, not dated in the future, written since the last boot, and within the timeout. The terminal is the controlling terminal as the kernel reports it, so redirecting descriptors does not change which ticket applies. Under `targetpw` or `rootpw` a ticket earned with one account's password does not serve when another's is wanted.
 - **Environment.** The command gets a new environment: `TERM` (if it is a plain name), `PATH` (the policy's `secure_path`), `HOME`, `SHELL`, `USER`, `LOGNAME` and `SUDO_*`. `SUDO_COMMAND` repeats the arguments, so it is shortened when both copies would not fit in the 5120 bytes `execve` accepts here; a long command line runs with sudo as it does without. Other variables pass only if `env_keep` names them. `IFS`, `ENV`, `TERMCAP`, `EXINIT` and the like never reach the command. sudo itself runs with an empty environment apart from a checked `TZ`.
-- **Command.** Looked up on `secure_path`; relative directories, `.` included, are never searched. Wildcards in a path do not match `/`, and never match a path written with an empty, `.` or `..` component, so `/home/*/bin/tool` does not cover `/home/../bin/tool`. When a rule names a program and the user reaches the same file by another path, sudo runs the path written in the policy.
+- **Command.** Looked up on `secure_path`; relative directories, `.` included, are never searched. Wildcards in a path do not match `/` and never stand for an empty, `.` or `..` component, so `/home/*/bin/tool` does not cover `/home/../bin/tool`. A rule covers a file, not one spelling of its path: when the user reaches a file that a path, directory or pattern in the policy covers by another route (`./prog`, `/dir//prog`, a link of the same name), the rule applies, exclusions included, and sudo runs the policy's path. Just before a command is logged and run, sudo looks at the file again and runs nothing unless it is the same file, untouched (device, inode and inode change time), so the time a password takes to type is not time in which to exchange the command. That shortens the gap and cannot close it: 2.11BSD has no way to exec a file that is already open.
 - **Privilege.** `setgid`, `initgroups`, `setuid`, then a check that all four IDs changed and that root cannot be regained. No temporary privilege switching anywhere.
 - **Process state.** Descriptors 0 to 2 are made valid and all others closed at start and again before the command runs. Core dumps are off while sudo holds password hashes. The caller's CPU, file size, data and stack limits are lifted while sudo works, so none can stop it between a decision and its log record, and restored for the command. `umask` is 077 inside sudo.
 - **Logging.** Every command and every refusal goes to syslog (`auth`, `notice` for success, `alert` for refusal) and optionally to a log file. Non-printing characters are written as `#ooo`, and long records are split, because 2.11BSD's `syslog(3)` formats into a fixed 640-byte buffer. A log file record is appended whole in one write, without a lock that a stopped sudo could hold against the others.
@@ -86,7 +86,7 @@ The sources use old-style function definitions and no prototypes, and do not inc
 
 ## Tests
 
-`make test` builds `tests/policy`, a harness around the parser, matcher and environment builder with no privilege involved, and runs 178 checks from `tests/test_policy.py`. The same checks run natively:
+`make test` builds `tests/policy`, a harness around the parser, matcher and environment builder with no privilege involved, and runs 210 checks from `tests/test_policy.py`. The same checks run natively:
 
 ```sh
 make tests/policy && sh tests/native-policy.sh
@@ -127,4 +127,42 @@ A security review changed `sudo.c`, `match.c`, `sys.c` and `visudo.c`. The resul
 
 The other flows listed above (`-k`, `-K`, `-v`, `-l`, `-n`, `-S`, `-u`, a user not in the file, the ticket file's owner and mode) were run again and behaved as before.
 
+### Review and native validation, December 7, 2026
+
+A second review changed `match.c`, `parse.c` and `visudo.c`; `sudo.c` was not edited. The result was built on a third fresh pl481 system (no compiler warnings, all 210 policy checks passed natively), installed set-user-ID, and run as ordinary users with known passwords. What the earlier source did was checked on a modern host, with the test harness built from it and the same rules, unless noted.
+
+- A rule for a directory or with wildcards compared only the spelling of the path. With `ALL, !/usr/games/` the earlier matcher allowed `./rogue` typed in that directory, `games/rogue` typed in the one above, and the same file written with `/./` or `//` in its path; with `ALL, !/bin/*sh` it allowed `./sh`, `/bin//csh` and `/bin/./sh`. The new binary refuses all seven. With `/usr/games/` allowed, `./banner` typed there and `/usr/games/../games/banner` were refused before; they now run, and the log shows `COMMAND=/usr/games/banner`. A rule finds the user's file by device and inode under the names it covers, as a rule for one program already did.
+- A comment beginning with a digit after a command (`!/bin/su #1 no su`) was read as the command's arguments, so `su` itself was still allowed. It is now an error, in `visudo -c` and in `sudo`.
+- `Defaults runas_default=#1` made an entry without a run-as list match nothing. `sudo whoami` now prints `daemon`.
+- An ordinary user's second `visudo -f draft` failed with "Permission denied", the draft being mode 0440 (seen on the host). It now edits and installs.
+- `visudo` did not check the owner and mode of files the policy includes (from the source; not run), so it could install an edit that `sudo` then refused whole. With a mode 0644 file included by `/etc/sudoers` it now reports that file and asks "What now?"; with the file at 0440 the edit is installed.
+- `sudo -V` and `visudo -V` still said 1.0 in the source of the 1.1 and 1.2 packages. They say 1.3.
+
+Changed but not exercised natively: `visudo` ignores signals once it starts to install, so that one arriving after the rename cannot remove a policy file it has just created (the window is too short to hit by hand); and the path sudo runs and logs is taken only from an entry that matched in full. A wrong password through `-S`, `-n`, `-l` and `NOPASSWD` commands were run again and behaved as before. The prompt on a terminal, timestamps and the other options were not run again.
+
 Not tested natively: a real PDP-11, a kernel with networking and a running `syslogd` (on the test system `syslog(3)` wrote `/usr/adm/messages` directly), terminals other than the console, and patch levels other than 481. The privileged tests were run from throw-away scripts that create accounts with known passwords, so they are not kept in the repository.
+
+### A reviewer's list against `sudo.c`, December 7, 2026
+
+An outside review of `sudo.c` listed three faults and five smaller notes. Each was checked against the source and against the usual sudo's own source (`plugins/sudoers/check.c`, `find_path.c` and the `sudoers` manual, as published that day). Two led to changes in `sudo.c`; the rest stand as they were.
+
+Changed:
+
+- **The command is looked at again before it runs.** The policy is asked about the file found when sudo starts, and the exec could come a password prompt later. sudo now refuses a command whose file has been replaced or rewritten in between, and logs the refusal as an alert. The usual sudo has no such check; this one shortens the gap and does not close it, and it changes nothing a policy grants.
+- **A log file record no longer has an 80-byte head.** The date and user name were built in a fixed buffer, which would have cut a user name of more than about fifty characters, more than any login name here. The record is now built in one buffer sized for it.
+
+Left as they are:
+
+- **No timestamp after a refused command.** The review took this for a fault and said the usual sudo keeps a ticket for any listed user who gives the right password. It does not: its `check_user` updates the ticket only when the command was allowed ("Only update time stamp if user validated and was approved"). This sudo does the same, and `sudo(8)` now says so.
+- **`./prog` and other relative paths are accepted**, as the usual sudo accepts them. The review proposed refusing them. Here a path is run as the user wrote it only when it matches a rule by its spelling, which needs an absolute path, or under `ALL`, where the user may run anything; a file reached by another route is run by the policy's path.
+- **`umask` is the policy's value joined with the caller's.** That is the usual sudo's default as well (`umask_override` is off), and it never lowers the caller's mask.
+- **No lock on the log file, password hashes not wiped on the refusal paths, 256 as the most descriptors closed.** The first is deliberate and explained in the source. The process exits at once on those paths with core dumps off, and the C library keeps its own copy of the entry in any case. 2.11BSD allows a process 30 descriptors.
+
+Built on a fresh pl481 system with no compiler warnings (sudo: 44864 bytes of text, 9018 of data, 10926 of bss) and run there set-user-ID as ordinary users with known passwords:
+
+- A command given as an absolute path and as `./prog` under `ALL` ran as before, and so did a link to the one program a restricted user was allowed (logged as `COMMAND=/usr/bin/whoami`).
+- With `./prog` renamed over by another file while sudo waited for the password, and again with it rewritten in place, sudo printed `./prog changed while sudo was working; nothing was run`, ran nothing, and wrote one alert record for each with no record of a command run. The same wait with the file left alone ran it.
+- A restricted user who gave the right password for a command the policy refuses was refused and had no ticket (`sudo -n` then said a password is required); after an allowed command the ticket served.
+- Log file records read as before, for example `Dec  7 11:49:00 2026 : tu : TTY=console ; PWD=/tmp/w4 ; USER=root ; COMMAND=./prog`.
+
+Only `sudo.c` changed, so the policy checks were run on the host (210, none failed) and not again natively. A user name long enough to have been cut in the log was not tried, and nothing was run on a real PDP-11.

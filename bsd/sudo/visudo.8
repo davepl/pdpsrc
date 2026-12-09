@@ -1,5 +1,5 @@
 .\" visudo.8 - written with the -man macros that 2.11BSD's nroff has.
-.TH VISUDO 8 "November 28, 2026"
+.TH VISUDO 8 "December 7, 2026"
 .UC 2
 .SH NAME
 visudo \- edit the sudoers file safely
@@ -24,6 +24,11 @@ editor on a copy, and checks the copy with the same parser
 uses.
 Only a copy that parses is moved into place, owned by root with mode
 0440.
+Files and directories the policy includes are held to the owner and mode
+.I sudo
+demands of them, since
+.I sudo
+would refuse the whole policy over one that fails; they are not edited.
 .PP
 The editor is the one named by VISUAL, or else EDITOR, or else
 .IR vi (1).

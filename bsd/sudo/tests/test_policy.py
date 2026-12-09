@@ -179,6 +179,9 @@ check(O, "pat:107:10", "h", ROOT, ["/bin/a"], "unspec listed")
 O = fixture("order5", "Defaults runas_default=daemon\ndave ALL = /bin/a\n")
 check(O, "dave:100:10", "h", "daemon:1:1", ["/bin/a"], "allow listed", "runas_default")
 check(O, "dave:100:10", "h", ROOT, ["/bin/a"], "unspec listed", "root no longer the default")
+O = fixture("order6", "Defaults runas_default=#1\ndave ALL = /bin/a\n")
+check(O, "dave:100:10", "h", "daemon:1:1", ["/bin/a"], "allow listed", "runas_default as #uid")
+check(O, "dave:100:10", "h", ROOT, ["/bin/a"], "unspec listed", "runas_default as #uid: not root")
 
 fixture("empty", "")
 case("an empty policy grants nothing", ["check", "@DIR@/empty", ROOT, "h", ROOT, "/bin/ls"], "unspec\n")
@@ -198,6 +201,68 @@ check(I, "dave:100:10", "h", ROOT, ["@DIR@/b/other"], "unspec listed",
       "same file under another name is a different command")
 check(I, "pat:107:10", "h", ROOT, ["@DIR@/a//prog"], "deny listed",
       "a negated command is recognised by another spelling")
+I = fixture("ident2", "Cmnd_Alias X = @DIR@/a/prog -x, @DIR@/b/\ndave ALL = X\n")
+check(I, "dave:100:10", "h", ROOT, ["@DIR@/b/prog"], "allow listed",
+      "an entry whose arguments do not match lends no path")
+
+# A directory or a pattern covers a file however the user spells its path,
+# so that an exclusion is not passed by respelling.  a/prog and b/prog are
+# one file; c/d/tool has no other name.
+SETUP += ["mkdir @DIR@/c @DIR@/c/d", "echo y > @DIR@/c/d/tool"]
+I = fixture("ident3", "dave ALL = @DIR@/a/\npat ALL = ALL, !@DIR@/a/\n")
+check(I, "dave:100:10", "h", ROOT, ["@DIR@/a/prog"], "allow listed",
+      "a directory, as the policy spells it")
+check(I, "dave:100:10", "h", ROOT, ["@DIR@/a/./prog"], "allow listed run=@DIR@/a/prog",
+      "a directory reached through .")
+check(I, "dave:100:10", "h", ROOT, ["@DIR@/a//prog"], "allow listed run=@DIR@/a/prog",
+      "a directory reached through an empty component")
+check(I, "dave:100:10", "h", ROOT, ["@DIR@/b/prog"], "allow listed run=@DIR@/a/prog",
+      "a link to a file in the directory, under the same name")
+check(I, "dave:100:10", "h", ROOT, ["@DIR@/b/other"], "unspec listed",
+      "a link under a name the directory does not hold")
+check(I, "dave:100:10", "h", ROOT, ["@DIR@/c/d/tool"], "unspec listed",
+      "a file in another directory")
+check(I, "dave:100:10", "h", ROOT, ["@DIR@/a/../a/nosuch"], "unspec listed",
+      "a respelled path to no file")
+check(I, "pat:107:10", "h", ROOT, ["@DIR@/a/prog"], "deny listed",
+      "an excluded directory")
+check(I, "pat:107:10", "h", ROOT, ["@DIR@/a/./prog"], "deny listed",
+      "an excluded directory is not passed through .")
+check(I, "pat:107:10", "h", ROOT, ["@DIR@/b/../a/prog"], "deny listed",
+      "an excluded directory is not passed through ..")
+check(I, "pat:107:10", "h", ROOT, ["@DIR@/b/prog"], "deny listed",
+      "an excluded directory is not passed through a link")
+check(I, "pat:107:10", "h", ROOT, ["@DIR@/c/d/tool"], "allow listed",
+      "what the exclusion does not cover is still allowed")
+I = fixture("ident4", "dave ALL = @DIR@/a/pr*\npat ALL = ALL, !@DIR@/a/pr*\n"
+            "kim ALL = @DIR@/c/*/tool\nlee ALL = ALL, !@DIR@/?/*/to[a-z]l\n"
+            "max ALL = ALL, !@DIR@/a/x*\n")
+check(I, "dave:100:10", "h", ROOT, ["@DIR@/a/prog"], "allow listed",
+      "a pattern, as the policy spells it")
+check(I, "dave:100:10", "h", ROOT, ["@DIR@/a/./prog"], "allow listed run=@DIR@/a/prog",
+      "a pattern reached through .")
+check(I, "dave:100:10", "h", ROOT, ["@DIR@/b/prog"], "allow listed run=@DIR@/a/prog",
+      "a link to a file the pattern covers")
+check(I, "dave:100:10", "h", ROOT, ["@DIR@/b/other"], "unspec listed",
+      "a link under a name the pattern does not cover")
+check(I, "pat:107:10", "h", ROOT, ["@DIR@/a//prog"], "deny listed",
+      "an excluded pattern is not passed through an empty component")
+check(I, "pat:107:10", "h", ROOT, ["@DIR@/b/prog"], "deny listed",
+      "an excluded pattern is not passed through a link")
+check(I, "pat:107:10", "h", ROOT, ["@DIR@/c/d/tool"], "allow listed")
+check(I, "kim:108:10", "h", ROOT, ["@DIR@/c/d/tool"], "allow listed",
+      "a wildcard for a directory, as the policy spells it")
+check(I, "kim:108:10", "h", ROOT, ["@DIR@/c/./d/tool"], "allow listed run=@DIR@/c/d/tool",
+      "a wildcard for a directory: the file is found by reading the directory")
+check(I, "kim:108:10", "h", ROOT, ["@DIR@/c/d/../d/tool"], "allow listed run=@DIR@/c/d/tool")
+check(I, "kim:108:10", "h", ROOT, ["@DIR@/a/./prog"], "unspec listed",
+      "a file the pattern does not cover")
+check(I, "lee:109:10", "h", ROOT, ["@DIR@/c/d/tool"], "deny listed")
+check(I, "lee:109:10", "h", ROOT, ["@DIR@/c//d/tool"], "deny listed",
+      "an exclusion with wildcards for two directories is not passed by respelling")
+check(I, "lee:109:10", "h", ROOT, ["@DIR@/a/./prog"], "allow listed")
+check(I, "max:110:10", "h", ROOT, ["@DIR@/a/./prog"], "allow listed",
+      "a pattern that does not cover the command's name reads nothing")
 
 # ---------------------------------------------------------------- includes
 fixture("inc_main", "#include @DIR@/inc_one\n@includedir @DIR@/inc.d\ndave ALL = /bin/main\n")
@@ -251,6 +316,9 @@ bad("e_quote", "Defaults passprompt=\"unterminated\n", "unterminated quote")
 bad("e_trailing", "dave ALL = /bin/ls, \n", "expected a command")
 bad("e_eq", "dave ALL = /bin/dd if=/dev/null\n", "\\=")
 bad("e_dirargs", "dave ALL = /usr/bin/ -x\n", "directory")
+bad("e_hash", "dave ALL = ALL, !/bin/su #1 no su\n", "\\#",
+    "a comment that starts with a digit is not taken for arguments")
+bad("e_hash2", "dave ALL = /bin/x#1\n", "\\#")
 bad("e_uid", "#12x ALL = ALL\n", "bad user")
 bad("e_group", "% ALL = ALL\n", "bad user")
 bad("e_ctrl", "dave ALL = /bin/ls\001\n", "control character")

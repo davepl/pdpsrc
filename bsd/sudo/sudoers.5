@@ -1,5 +1,5 @@
 .\" sudoers.5 - written with the -man macros that 2.11BSD's nroff has.
-.TH SUDOERS 5 "December 2, 2026"
+.TH SUDOERS 5 "December 7, 2026"
 .UC 2
 .SH NAME
 sudoers \- policy file for sudo
@@ -30,6 +30,12 @@ A
 begins a comment that runs to the end of the line, unless it is
 immediately followed by a digit (a user or group ID) or is the start of an
 include line.
+After a command such a
+.B #
+with a digit is an error, not a user ID and not a comment: leave a space
+after the
+.B #
+of a comment there.
 A backslash at the end of a line continues it on the next.
 Blank lines are ignored.
 A line is one of: a
@@ -112,8 +118,7 @@ match as in the shell and never match a
 so
 .I /usr/bin/*
 covers that directory only.
-Nor does a wildcard match a path the user wrote with an empty,
-``.'' or ``..'' component:
+Nor does a wildcard ever stand for an empty, ``.'' or ``..'' component:
 .I /home/*/bin/tool
 does not cover
 .IR /home/../bin/tool .
@@ -145,10 +150,24 @@ Put general rules first and exceptions after them.
 A command the user names without a slash is looked up on
 .IR secure_path ;
 relative directories on a search path, ``.'' included, are never searched.
-When a rule names a program by its plain path and the user reaches the
-same file under another path with the same last component,
+.PP
+A rule covers a file, not one spelling of its path.
+When the path the user gives does not match a rule as it is written,
 .I sudo
-runs the path written in the policy.
+looks for the same file, by device and inode, under the names the rule
+covers: the path of a rule that names a program, the directory of a rule
+that names a directory, the files a pattern matches, each time with the
+last component the user gave.
+If the file is there the rule applies, whether it allows or excludes, and
+.I sudo
+runs the path it found in the policy's spelling, not the user's.
+So
+.I ./prog
+typed in its directory,
+.IR /dir//prog ,
+and a link of the same name in another directory are all the program the
+rule names.
+A link under another name is another command.
 .SH ALIASES
 .nf
 	\fBUser_Alias\fP	\fINAME\fP = \fIuser\fP, ...

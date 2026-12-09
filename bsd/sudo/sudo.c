@@ -284,8 +284,9 @@ emit(pri, text)
 int pri;
 char *text;
 {
-	char head[80], *ct, *p, *rec;
+	char *ct, *p, *rec;
 	struct sbuf sb;
+	unsigned size;
 	long now;
 	int fd, len, first, n;
 
@@ -315,7 +316,10 @@ char *text;
 		return;
 	time(&now);
 	ct = ctime(&now);		/* "Sat Nov 28 15:04:05 2026\n" */
-	sb_init(&sb, head, sizeof(head));
+	/* room for the date, the two " : ", the newline and the name in full */
+	size = 32 + loglen(user.name) + strlen(text);
+	rec = emalloc(size);
+	sb_init(&sb, rec, (int)size);
 	if (ct != 0 && strlen(ct) >= 24) {
 		ct[19] = 0;
 		ct[24] = 0;
@@ -326,16 +330,14 @@ char *text;
 	sb_puts(&sb, " : ");
 	sb_putlog(&sb, user.name);
 	sb_puts(&sb, " : ");
+	sb_puts(&sb, text);
+	sb_putc(&sb, '\n');
 	/*
 	 * One write in append mode puts the record down whole.  No lock is
 	 * taken: a caller who stopped sudo while it held one would hang
 	 * everyone else's sudo behind it.
 	 */
-	rec = emalloc((unsigned)(strlen(head) + strlen(text) + 2));
-	strcpy(rec, head);
-	strcat(rec, text);
-	strcat(rec, "\n");
-	write(fd, rec, strlen(rec));
+	write(fd, rec, sb.len);
 	free(rec);
 	close(fd);
 }
@@ -1059,6 +1061,33 @@ char **envp, *path;
 		v[(int)len] = 0;
 }
 
+/*
+ * The policy was asked about the file that was at this path when sudo
+ * started, and that may be a password prompt ago.  Look once more, and
+ * run nothing unless it is still that file and untouched: the same
+ * device and inode, and the same inode change time, which a new file in
+ * a reused inode or new contents in the old one would have moved on.
+ * This is not a guarantee.  A file put there between this look and the
+ * exec is still run, since 2.11BSD cannot exec a file it already has
+ * open, and the change time counts in seconds; no policy should name a
+ * program its user can replace.  But the time a password takes to type
+ * is no longer time in which to swap the command.
+ */
+static void
+check_unchanged(path)
+char *path;
+{
+	struct stat st;
+
+	if (stat(path, &st) == 0 && st.st_dev == cmnd_st.st_dev &&
+	    st.st_ino == cmnd_st.st_ino && st.st_ctime == cmnd_st.st_ctime)
+		return;
+	log_event(LOG_ALERT, "command changed while sudo was working; not run");
+	fprintf(stderr, "sudo: %s changed while sudo was working; nothing was run\n",
+	    path);
+	exit(1);
+}
+
 static void
 run_command(path)
 char *path;
@@ -1340,9 +1369,10 @@ char **argv;
 		exit(1);
 	}
 
-	/* 9. Log it, then run it. */
+	/* 9. See that it is still the file that was allowed, log it, run it. */
 	if (res.safe_cmnd)
 		cmnd = res.safe_cmnd;
+	check_unchanged(cmnd);
 	log_event(LOG_NOTICE, (char *)0);
 	run_command(cmnd);
 	return 1;

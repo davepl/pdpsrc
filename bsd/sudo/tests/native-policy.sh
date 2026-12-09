@@ -10,6 +10,8 @@ mkdir /usr/tmp/sudotest/a /usr/tmp/sudotest/b
 echo x > /usr/tmp/sudotest/a/prog
 ln /usr/tmp/sudotest/a/prog /usr/tmp/sudotest/b/prog
 ln /usr/tmp/sudotest/a/prog /usr/tmp/sudotest/b/other
+mkdir /usr/tmp/sudotest/c /usr/tmp/sudotest/c/d
+echo y > /usr/tmp/sudotest/c/d/tool
 mkdir /usr/tmp/sudotest/inc.d
 cat > /usr/tmp/sudotest/basic << \END_OF_FILE
 # A policy using most of the supported language.
@@ -60,6 +62,10 @@ cat > /usr/tmp/sudotest/order5 << \END_OF_FILE
 Defaults runas_default=daemon
 dave ALL = /bin/a
 END_OF_FILE
+cat > /usr/tmp/sudotest/order6 << \END_OF_FILE
+Defaults runas_default=#1
+dave ALL = /bin/a
+END_OF_FILE
 cp /dev/null /usr/tmp/sudotest/empty
 cat > /usr/tmp/sudotest/comments << \END_OF_FILE
 #includes are fine in a comment
@@ -70,6 +76,21 @@ END_OF_FILE
 cat > /usr/tmp/sudotest/ident << \END_OF_FILE
 dave ALL = /usr/tmp/sudotest/a/prog
 pat ALL = ALL, !/usr/tmp/sudotest/a/prog
+END_OF_FILE
+cat > /usr/tmp/sudotest/ident2 << \END_OF_FILE
+Cmnd_Alias X = /usr/tmp/sudotest/a/prog -x, /usr/tmp/sudotest/b/
+dave ALL = X
+END_OF_FILE
+cat > /usr/tmp/sudotest/ident3 << \END_OF_FILE
+dave ALL = /usr/tmp/sudotest/a/
+pat ALL = ALL, !/usr/tmp/sudotest/a/
+END_OF_FILE
+cat > /usr/tmp/sudotest/ident4 << \END_OF_FILE
+dave ALL = /usr/tmp/sudotest/a/pr*
+pat ALL = ALL, !/usr/tmp/sudotest/a/pr*
+kim ALL = /usr/tmp/sudotest/c/*/tool
+lee ALL = ALL, !/usr/tmp/sudotest/?/*/to[a-z]l
+max ALL = ALL, !/usr/tmp/sudotest/a/x*
 END_OF_FILE
 cat > /usr/tmp/sudotest/inc_main << \END_OF_FILE
 #include /usr/tmp/sudotest/inc_one
@@ -207,6 +228,12 @@ dave ALL = /bin/dd if=/dev/null
 END_OF_FILE
 cat > /usr/tmp/sudotest/e_dirargs << \END_OF_FILE
 dave ALL = /usr/bin/ -x
+END_OF_FILE
+cat > /usr/tmp/sudotest/e_hash << \END_OF_FILE
+dave ALL = ALL, !/bin/su #1 no su
+END_OF_FILE
+cat > /usr/tmp/sudotest/e_hash2 << \END_OF_FILE
+dave ALL = /bin/x#1
 END_OF_FILE
 cat > /usr/tmp/sudotest/e_uid << \END_OF_FILE
 #12x ALL = ALL
@@ -667,197 +694,383 @@ unspec listed
 END_OF_FILE
 cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 70: root no longer the default'; cat $D/out; }
 n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/order6' 'dave:100:10' 'h' 'daemon:1:1' '/bin/a' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 71: runas_default as #uid'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/order6' 'dave:100:10' 'h' 'root:0:0' '/bin/a' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+unspec listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 72: runas_default as #uid: not root'; cat $D/out; }
+n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/empty' 'root:0:0' 'h' 'root:0:0' '/bin/ls' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 unspec
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 71: an empty policy grants nothing'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 73: an empty policy grants nothing'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/comments' 'x:101:1' 'h' 'root:0:0' '/bin/ls' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 allow listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 72: comments and #uid'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 74: comments and #uid'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/ident' 'dave:100:10' 'h' 'root:0:0' '/usr/tmp/sudotest/a/prog' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 allow listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 73: exact path'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 75: exact path'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/ident' 'dave:100:10' 'h' 'root:0:0' '/usr/tmp/sudotest/b/prog' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 allow listed run=/usr/tmp/sudotest/a/prog
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 74: same file, same name: sudoers'"'"' path is run'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 76: same file, same name: sudoers'"'"' path is run'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/ident' 'dave:100:10' 'h' 'root:0:0' '/usr/tmp/sudotest/a//prog' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 allow listed run=/usr/tmp/sudotest/a/prog
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 75: another spelling of the path'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 77: another spelling of the path'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/ident' 'dave:100:10' 'h' 'root:0:0' '/usr/tmp/sudotest/b/other' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 unspec listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 76: same file under another name is a different command'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 78: same file under another name is a different command'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/ident' 'pat:107:10' 'h' 'root:0:0' '/usr/tmp/sudotest/a//prog' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 deny listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 77: a negated command is recognised by another spelling'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 79: a negated command is recognised by another spelling'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident2' 'dave:100:10' 'h' 'root:0:0' '/usr/tmp/sudotest/b/prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 80: an entry whose arguments do not match lends no path'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident3' 'dave:100:10' 'h' 'root:0:0' '/usr/tmp/sudotest/a/prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 81: a directory, as the policy spells it'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident3' 'dave:100:10' 'h' 'root:0:0' '/usr/tmp/sudotest/a/./prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed run=/usr/tmp/sudotest/a/prog
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 82: a directory reached through .'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident3' 'dave:100:10' 'h' 'root:0:0' '/usr/tmp/sudotest/a//prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed run=/usr/tmp/sudotest/a/prog
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 83: a directory reached through an empty component'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident3' 'dave:100:10' 'h' 'root:0:0' '/usr/tmp/sudotest/b/prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed run=/usr/tmp/sudotest/a/prog
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 84: a link to a file in the directory, under the same name'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident3' 'dave:100:10' 'h' 'root:0:0' '/usr/tmp/sudotest/b/other' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+unspec listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 85: a link under a name the directory does not hold'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident3' 'dave:100:10' 'h' 'root:0:0' '/usr/tmp/sudotest/c/d/tool' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+unspec listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 86: a file in another directory'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident3' 'dave:100:10' 'h' 'root:0:0' '/usr/tmp/sudotest/a/../a/nosuch' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+unspec listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 87: a respelled path to no file'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident3' 'pat:107:10' 'h' 'root:0:0' '/usr/tmp/sudotest/a/prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+deny listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 88: an excluded directory'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident3' 'pat:107:10' 'h' 'root:0:0' '/usr/tmp/sudotest/a/./prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+deny listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 89: an excluded directory is not passed through .'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident3' 'pat:107:10' 'h' 'root:0:0' '/usr/tmp/sudotest/b/../a/prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+deny listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 90: an excluded directory is not passed through ..'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident3' 'pat:107:10' 'h' 'root:0:0' '/usr/tmp/sudotest/b/prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+deny listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 91: an excluded directory is not passed through a link'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident3' 'pat:107:10' 'h' 'root:0:0' '/usr/tmp/sudotest/c/d/tool' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 92: what the exclusion does not cover is still allowed'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident4' 'dave:100:10' 'h' 'root:0:0' '/usr/tmp/sudotest/a/prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 93: a pattern, as the policy spells it'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident4' 'dave:100:10' 'h' 'root:0:0' '/usr/tmp/sudotest/a/./prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed run=/usr/tmp/sudotest/a/prog
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 94: a pattern reached through .'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident4' 'dave:100:10' 'h' 'root:0:0' '/usr/tmp/sudotest/b/prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed run=/usr/tmp/sudotest/a/prog
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 95: a link to a file the pattern covers'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident4' 'dave:100:10' 'h' 'root:0:0' '/usr/tmp/sudotest/b/other' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+unspec listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 96: a link under a name the pattern does not cover'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident4' 'pat:107:10' 'h' 'root:0:0' '/usr/tmp/sudotest/a//prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+deny listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 97: an excluded pattern is not passed through an empty component'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident4' 'pat:107:10' 'h' 'root:0:0' '/usr/tmp/sudotest/b/prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+deny listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 98: an excluded pattern is not passed through a link'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident4' 'pat:107:10' 'h' 'root:0:0' '/usr/tmp/sudotest/c/d/tool' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 99: ident4: pat:107:10 as root:0:0 on h: @DIR@/c/d/tool'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident4' 'kim:108:10' 'h' 'root:0:0' '/usr/tmp/sudotest/c/d/tool' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 100: a wildcard for a directory, as the policy spells it'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident4' 'kim:108:10' 'h' 'root:0:0' '/usr/tmp/sudotest/c/./d/tool' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed run=/usr/tmp/sudotest/c/d/tool
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 101: a wildcard for a directory: the file is found by reading the directory'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident4' 'kim:108:10' 'h' 'root:0:0' '/usr/tmp/sudotest/c/d/../d/tool' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed run=/usr/tmp/sudotest/c/d/tool
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 102: ident4: kim:108:10 as root:0:0 on h: @DIR@/c/d/../d/tool'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident4' 'kim:108:10' 'h' 'root:0:0' '/usr/tmp/sudotest/a/./prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+unspec listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 103: a file the pattern does not cover'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident4' 'lee:109:10' 'h' 'root:0:0' '/usr/tmp/sudotest/c/d/tool' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+deny listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 104: ident4: lee:109:10 as root:0:0 on h: @DIR@/c/d/tool'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident4' 'lee:109:10' 'h' 'root:0:0' '/usr/tmp/sudotest/c//d/tool' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+deny listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 105: an exclusion with wildcards for two directories is not passed by respelling'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident4' 'lee:109:10' 'h' 'root:0:0' '/usr/tmp/sudotest/a/./prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 106: ident4: lee:109:10 as root:0:0 on h: @DIR@/a/./prog'; cat $D/out; }
+n=`expr $n + 1`
+$P 'check' '/usr/tmp/sudotest/ident4' 'max:110:10' 'h' 'root:0:0' '/usr/tmp/sudotest/a/./prog' > $D/out 2>&1
+cat > $D/want << \END_OF_FILE
+allow listed
+END_OF_FILE
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 107: a pattern that does not cover the command'"'"'s name reads nothing'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/inc_main' 'dave:100:10' 'h' 'root:0:0' '/bin/one' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 allow listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 78: include: /bin/one'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 108: include: /bin/one'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/inc_main' 'dave:100:10' 'h' 'root:0:0' '/bin/main' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 allow listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 79: include: /bin/main'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 109: include: /bin/main'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/inc_main' 'dave:100:10' 'h' 'root:0:0' '/bin/first' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 deny listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 80: include: /bin/first'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 110: include: /bin/first'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/inc_missingdir' 'dave:100:10' 'h' 'root:0:0' '/bin/x' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 allow listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 81: a missing includedir is ignored'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 111: a missing includedir is ignored'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/inc_nofile' > $D/out 2>&1
-grep 'does not exist' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 82: reject inc_nofile'; cat $D/out; }
+grep 'does not exist' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 112: reject inc_nofile'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/inc_rel' > $D/out 2>&1
-grep 'full path' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 83: reject inc_rel'; cat $D/out; }
+grep 'full path' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 113: reject inc_rel'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/inc_loop' > $D/out 2>&1
-grep 'nested too deeply' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 84: reject inc_loop'; cat $D/out; }
+grep 'nested too deeply' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 114: reject inc_loop'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/inc_badparent' > $D/out 2>&1
-grep 'full path' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 85: reject inc_badparent'; cat $D/out; }
+grep 'full path' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 115: reject inc_badparent'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_default' > $D/out 2>&1
-grep 'unknown or unsupported Defaults' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 86: reject e_default'; cat $D/out; }
+grep 'unknown or unsupported Defaults' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 116: reject e_default'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_envreset' > $D/out 2>&1
-grep 'env_reset cannot be turned off' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 87: reject e_envreset'; cat $D/out; }
+grep 'env_reset cannot be turned off' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 117: reject e_envreset'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_scoped' > $D/out 2>&1
-grep 'not supported' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 88: reject e_scoped'; cat $D/out; }
+grep 'not supported' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 118: reject e_scoped'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_value' > $D/out 2>&1
-grep 'bad value' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 89: reject e_value'; cat $D/out; }
+grep 'bad value' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 119: reject e_value'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_value2' > $D/out 2>&1
-grep 'bad value' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 90: reject e_value2'; cat $D/out; }
+grep 'bad value' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 120: reject e_value2'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_value3' > $D/out 2>&1
-grep 'bad value' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 91: reject e_value3'; cat $D/out; }
+grep 'bad value' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 121: reject e_value3'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_path' > $D/out 2>&1
-grep 'absolute' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 92: reject e_path'; cat $D/out; }
+grep 'absolute' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 122: reject e_path'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_path2' > $D/out 2>&1
-grep 'absolute' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 93: reject e_path2'; cat $D/out; }
+grep 'absolute' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 123: reject e_path2'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_logfile' > $D/out 2>&1
-grep 'full path' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 94: reject e_logfile'; cat $D/out; }
+grep 'full path' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 124: reject e_logfile'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_keep' > $D/out 2>&1
-grep 'names only' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 95: reject e_keep'; cat $D/out; }
+grep 'names only' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 125: reject e_keep'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_flagval' > $D/out 2>&1
-grep 'takes no value' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 96: reject e_flagval'; cat $D/out; }
+grep 'takes no value' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 126: reject e_flagval'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_alias' > $D/out 2>&1
-grep 'undefined alias' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 97: reject e_alias'; cat $D/out; }
+grep 'undefined alias' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 127: reject e_alias'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_alias2' > $D/out 2>&1
-grep 'undefined alias' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 98: reject e_alias2'; cat $D/out; }
+grep 'undefined alias' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 128: reject e_alias2'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_alias3' > $D/out 2>&1
-grep 'undefined alias' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 99: an alias of the wrong kind is undefined'; cat $D/out; }
+grep 'undefined alias' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 129: an alias of the wrong kind is undefined'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_loop' > $D/out 2>&1
-grep 'refers to itself' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 100: reject e_loop'; cat $D/out; }
+grep 'refers to itself' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 130: reject e_loop'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_dup' > $D/out 2>&1
-grep 'already defined' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 101: reject e_dup'; cat $D/out; }
+grep 'already defined' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 131: reject e_dup'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_aliasname' > $D/out 2>&1
-grep 'bad alias name' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 102: reject e_aliasname'; cat $D/out; }
+grep 'bad alias name' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 132: reject e_aliasname'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_aliasall' > $D/out 2>&1
-grep 'bad alias name' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 103: reject e_aliasall'; cat $D/out; }
+grep 'bad alias name' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 133: reject e_aliasall'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_tag' > $D/out 2>&1
-grep 'unsupported tag' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 104: reject e_tag'; cat $D/out; }
+grep 'unsupported tag' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 134: reject e_tag'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_tag2' > $D/out 2>&1
-grep 'unsupported tag' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 105: reject e_tag2'; cat $D/out; }
+grep 'unsupported tag' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 135: reject e_tag2'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_runasgroup' > $D/out 2>&1
-grep 'Runas groups' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 106: reject e_runasgroup'; cat $D/out; }
+grep 'Runas groups' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 136: reject e_runasgroup'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_runasgroup2' > $D/out 2>&1
-grep 'Runas groups' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 107: reject e_runasgroup2'; cat $D/out; }
+grep 'Runas groups' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 137: reject e_runasgroup2'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_runasempty' > $D/out 2>&1
-grep 'empty Runas' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 108: reject e_runasempty'; cat $D/out; }
+grep 'empty Runas' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 138: reject e_runasempty'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_relcmd' > $D/out 2>&1
-grep 'full path' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 109: reject e_relcmd'; cat $D/out; }
+grep 'full path' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 139: reject e_relcmd'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_sudoedit' > $D/out 2>&1
-grep 'sudoedit' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 110: reject e_sudoedit'; cat $D/out; }
+grep 'sudoedit' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 140: reject e_sudoedit'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_noequals' > $D/out 2>&1
-grep 'expected '"'"'='"'"'' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 111: reject e_noequals'; cat $D/out; }
+grep 'expected '"'"'='"'"'' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 141: reject e_noequals'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_netgroup' > $D/out 2>&1
-grep 'netgroups' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 112: reject e_netgroup'; cat $D/out; }
+grep 'netgroups' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 142: reject e_netgroup'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_quote' > $D/out 2>&1
-grep 'unterminated quote' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 113: reject e_quote'; cat $D/out; }
+grep 'unterminated quote' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 143: reject e_quote'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_trailing' > $D/out 2>&1
-grep 'expected a command' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 114: reject e_trailing'; cat $D/out; }
+grep 'expected a command' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 144: reject e_trailing'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_eq' > $D/out 2>&1
-grep '\=' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 115: reject e_eq'; cat $D/out; }
+grep '\=' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 145: reject e_eq'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_dirargs' > $D/out 2>&1
-grep 'directory' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 116: reject e_dirargs'; cat $D/out; }
+grep 'directory' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 146: reject e_dirargs'; cat $D/out; }
+n=`expr $n + 1`
+$P 'parse' '/usr/tmp/sudotest/e_hash' > $D/out 2>&1
+grep '\#' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 147: a comment that starts with a digit is not taken for arguments'; cat $D/out; }
+n=`expr $n + 1`
+$P 'parse' '/usr/tmp/sudotest/e_hash2' > $D/out 2>&1
+grep '\#' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 148: reject e_hash2'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_uid' > $D/out 2>&1
-grep 'bad user' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 117: reject e_uid'; cat $D/out; }
+grep 'bad user' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 149: reject e_uid'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_group' > $D/out 2>&1
-grep 'bad user' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 118: reject e_group'; cat $D/out; }
+grep 'bad user' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 150: reject e_group'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_ctrl' > $D/out 2>&1
-grep 'control character' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 119: reject e_ctrl'; cat $D/out; }
+grep 'control character' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 151: reject e_ctrl'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_long' > $D/out 2>&1
-grep 'too long' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 120: reject e_long'; cat $D/out; }
+grep 'too long' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 152: reject e_long'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_junk' > $D/out 2>&1
-grep 'syntax error' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 121: reject e_junk'; cat $D/out; }
+grep 'syntax error' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 153: reject e_junk'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_junk2' > $D/out 2>&1
-grep 'syntax error' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 122: reject e_junk2'; cat $D/out; }
+grep 'syntax error' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 154: reject e_junk2'; cat $D/out; }
 n=`expr $n + 1`
 $P 'parse' '/usr/tmp/sudotest/e_second' > $D/out 2>&1
-grep 'expected '"'"'='"'"'' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 123: one bad line rejects the whole file'; cat $D/out; }
+grep 'expected '"'"'='"'"'' $D/out > /dev/null || { fail=`expr $fail + 1`; echo 'FAIL 155: one bad line rejects the whole file'; cat $D/out; }
 n=`expr $n + 1`
 $P 'env' '/usr/tmp/sudotest/env1' 'TERM=vt100' 'PATH=/evil:.' 'HOME=/home/dave' 'SHELL=/evil/sh' 'USER=dave' 'IFS=x' 'LD_PRELOAD=/evil.so' 'ENV=/evil/rc' 'TZ=/etc/master.passwd' 'EDITOR=vi' 'FOO_BAR=1' 'FOO_BAR=2' 'FUNC=() { :;}' 'EDITORX=no' 'COLUMNS=80' 'SUDO_USER=root' 'NOEQUALS' '=novalue' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
@@ -875,7 +1088,7 @@ EDITOR=vi
 FOO_BAR=1
 COLUMNS=80
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 124: environment is rebuilt'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 156: environment is rebuilt'; cat $D/out; }
 n=`expr $n + 1`
 $P 'env' '/usr/tmp/sudotest/env2' 'TERM=../../etc/passwd' 'PATH=/home/dave/bin:/bin' 'FUNC=() { :;}' 'TZ=EST5EDT' 'COLUMNS=80' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
@@ -891,7 +1104,7 @@ SUDO_UID=100
 SUDO_GID=10
 TZ=EST5EDT
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 125: unsafe values are dropped even when kept by name'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 157: unsafe values are dropped even when kept by name'; cat $D/out; }
 n=`expr $n + 1`
 $P 'env' '/usr/tmp/sudotest/env2' 'TZ=../../etc/master.passwd' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
@@ -906,319 +1119,319 @@ SUDO_USER=dave
 SUDO_UID=100
 SUDO_GID=10
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 126: a time zone that names a file is dropped'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 158: a time zone that names a file is dropped'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' 'abc' 'abc' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 127: glob '"'"'abc'"'"' '"'"'abc'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 159: glob '"'"'abc'"'"' '"'"'abc'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' 'abc' 'abd' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 128: glob '"'"'abc'"'"' '"'"'abd'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 160: glob '"'"'abc'"'"' '"'"'abd'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' 'abc' 'ab' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 129: glob '"'"'abc'"'"' '"'"'ab'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 161: glob '"'"'abc'"'"' '"'"'ab'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' 'ab' 'abc' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 130: glob '"'"'ab'"'"' '"'"'abc'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 162: glob '"'"'ab'"'"' '"'"'abc'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '' '' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 131: glob '"'"''"'"' '"'"''"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 163: glob '"'"''"'"' '"'"''"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '' 'a' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 132: glob '"'"''"'"' '"'"'a'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 164: glob '"'"''"'"' '"'"'a'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '*' '' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 133: glob '"'"'*'"'"' '"'"''"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 165: glob '"'"'*'"'"' '"'"''"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '*' 'anything at all' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 134: glob '"'"'*'"'"' '"'"'anything at all'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 166: glob '"'"'*'"'"' '"'"'anything at all'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' 'a*' 'a' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 135: glob '"'"'a*'"'"' '"'"'a'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 167: glob '"'"'a*'"'"' '"'"'a'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' 'a*c' 'abbbc' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 136: glob '"'"'a*c'"'"' '"'"'abbbc'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 168: glob '"'"'a*c'"'"' '"'"'abbbc'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' 'a*c' 'abbbd' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 137: glob '"'"'a*c'"'"' '"'"'abbbd'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 169: glob '"'"'a*c'"'"' '"'"'abbbd'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '*a*a*a*b' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 138: glob '"'"'*a*a*a*b'"'"' '"'"'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 170: glob '"'"'*a*a*a*b'"'"' '"'"'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '*a*a*a*b' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 139: glob '"'"'*a*a*a*b'"'"' '"'"'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 171: glob '"'"'*a*a*a*b'"'"' '"'"'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' 'a?c' 'abc' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 140: glob '"'"'a?c'"'"' '"'"'abc'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 172: glob '"'"'a?c'"'"' '"'"'abc'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' 'a?c' 'ac' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 141: glob '"'"'a?c'"'"' '"'"'ac'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 173: glob '"'"'a?c'"'"' '"'"'ac'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '?' '' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 142: glob '"'"'?'"'"' '"'"''"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 174: glob '"'"'?'"'"' '"'"''"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '[abc]x' 'bx' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 143: glob '"'"'[abc]x'"'"' '"'"'bx'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 175: glob '"'"'[abc]x'"'"' '"'"'bx'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '[abc]x' 'dx' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 144: glob '"'"'[abc]x'"'"' '"'"'dx'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 176: glob '"'"'[abc]x'"'"' '"'"'dx'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '[a-c]x' 'bx' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 145: glob '"'"'[a-c]x'"'"' '"'"'bx'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 177: glob '"'"'[a-c]x'"'"' '"'"'bx'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '[!a-c]x' 'bx' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 146: glob '"'"'[!a-c]x'"'"' '"'"'bx'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 178: glob '"'"'[!a-c]x'"'"' '"'"'bx'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '[!a-c]x' 'dx' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 147: glob '"'"'[!a-c]x'"'"' '"'"'dx'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 179: glob '"'"'[!a-c]x'"'"' '"'"'dx'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '[^a-c]x' 'dx' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 148: glob '"'"'[^a-c]x'"'"' '"'"'dx'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 180: glob '"'"'[^a-c]x'"'"' '"'"'dx'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '[]]x' ']x' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 149: glob '"'"'[]]x'"'"' '"'"']x'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 181: glob '"'"'[]]x'"'"' '"'"']x'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '[a-]x' '-x' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 150: glob '"'"'[a-]x'"'"' '"'"'-x'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 182: glob '"'"'[a-]x'"'"' '"'"'-x'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '[abc' '[abc' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 151: glob '"'"'[abc'"'"' '"'"'[abc'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 183: glob '"'"'[abc'"'"' '"'"'[abc'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '[abc' 'a' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 152: glob '"'"'[abc'"'"' '"'"'a'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 184: glob '"'"'[abc'"'"' '"'"'a'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' 'a\*c' 'a*c' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 153: glob '"'"'a\\*c'"'"' '"'"'a*c'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 185: glob '"'"'a\\*c'"'"' '"'"'a*c'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' 'a\*c' 'abc' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 154: glob '"'"'a\\*c'"'"' '"'"'abc'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 186: glob '"'"'a\\*c'"'"' '"'"'abc'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' 'a\\c' 'a\c' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 155: glob '"'"'a\\\\c'"'"' '"'"'a\\c'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 187: glob '"'"'a\\\\c'"'"' '"'"'a\\c'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '/bin/*' '/bin/ls' 'path' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 156: glob '"'"'/bin/*'"'"' '"'"'/bin/ls'"'"' path=1'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 188: glob '"'"'/bin/*'"'"' '"'"'/bin/ls'"'"' path=1'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '/bin/*' '/bin/sub/ls' 'path' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 157: glob '"'"'/bin/*'"'"' '"'"'/bin/sub/ls'"'"' path=1'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 189: glob '"'"'/bin/*'"'"' '"'"'/bin/sub/ls'"'"' path=1'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '/bin/*' '/bin/../etc/x' 'path' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 158: glob '"'"'/bin/*'"'"' '"'"'/bin/../etc/x'"'"' path=1'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 190: glob '"'"'/bin/*'"'"' '"'"'/bin/../etc/x'"'"' path=1'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '/bin/?s' '/bin//s' 'path' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 159: glob '"'"'/bin/?s'"'"' '"'"'/bin//s'"'"' path=1'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 191: glob '"'"'/bin/?s'"'"' '"'"'/bin//s'"'"' path=1'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '/bin/[!a]s' '/bin//s' 'path' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 160: glob '"'"'/bin/[!a]s'"'"' '"'"'/bin//s'"'"' path=1'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 192: glob '"'"'/bin/[!a]s'"'"' '"'"'/bin//s'"'"' path=1'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '/*/ls' '/bin/ls' 'path' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 161: glob '"'"'/*/ls'"'"' '"'"'/bin/ls'"'"' path=1'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 193: glob '"'"'/*/ls'"'"' '"'"'/bin/ls'"'"' path=1'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '/*/ls' '/usr/bin/ls' 'path' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 162: glob '"'"'/*/ls'"'"' '"'"'/usr/bin/ls'"'"' path=1'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 194: glob '"'"'/*/ls'"'"' '"'"'/usr/bin/ls'"'"' path=1'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '/usr/*/bin/*' '/usr/local/bin/x' 'path' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 163: glob '"'"'/usr/*/bin/*'"'"' '"'"'/usr/local/bin/x'"'"' path=1'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 195: glob '"'"'/usr/*/bin/*'"'"' '"'"'/usr/local/bin/x'"'"' path=1'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '/usr/*/bin/*' '/usr/a/b/bin/x' 'path' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 164: glob '"'"'/usr/*/bin/*'"'"' '"'"'/usr/a/b/bin/x'"'"' path=1'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 196: glob '"'"'/usr/*/bin/*'"'"' '"'"'/usr/a/b/bin/x'"'"' path=1'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '*' 'a/b' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 match
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 165: glob '"'"'*'"'"' '"'"'a/b'"'"' path=0'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 197: glob '"'"'*'"'"' '"'"'a/b'"'"' path=0'; cat $D/out; }
 n=`expr $n + 1`
 $P 'glob' '*' 'a/b' 'path' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 no
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 166: glob '"'"'*'"'"' '"'"'a/b'"'"' path=1'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 198: glob '"'"'*'"'"' '"'"'a/b'"'"' path=1'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/home/dave/bin/tool' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 allow listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 167: a star for one directory'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 199: a star for one directory'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/home/../bin/tool' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 unspec listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 168: a star does not take ..'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 200: a star does not take ..'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/home/./bin/tool' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 unspec listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 169: a star does not take .'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 201: a star does not take .'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/home//bin/tool' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 unspec listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 170: a star does not take nothing'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 202: a star does not take nothing'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/home/dave/bin/../bin/tool' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 unspec listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 171: no .. anywhere in a path matched by wildcard'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 203: no .. anywhere in a path matched by wildcard'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/usr/xx/ls' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 allow listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 172: question marks for one directory'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 204: question marks for one directory'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/usr/../ls' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 unspec listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 173: question marks do not take ..'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 205: question marks do not take ..'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/opt/pkg/run' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 allow listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 174: a bracket and a star'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 206: a bracket and a star'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/opt/../run' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 unspec listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 175: a bracket does not take ..'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 207: a bracket does not take ..'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/opt/.hidden/run' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 allow listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 176: a name that only begins with a dot'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 208: a name that only begins with a dot'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' '/opt/..x/run' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 allow listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 177: a name that only begins with two dots'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 209: a name that only begins with two dots'; cat $D/out; }
 n=`expr $n + 1`
 $P 'check' '/usr/tmp/sudotest/wildpath' 'dave:100:10' 'h' 'root:0:0' 'home/dave/bin/tool' > $D/out 2>&1
 cat > $D/want << \END_OF_FILE
 unspec listed
 END_OF_FILE
-cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 178: a relative path matches no wildcard'; cat $D/out; }
+cmp -s $D/out $D/want || { fail=`expr $fail + 1`; echo 'FAIL 210: a relative path matches no wildcard'; cat $D/out; }
 rm -rf $D
 echo $n checks, $fail failed
 test $fail = 0

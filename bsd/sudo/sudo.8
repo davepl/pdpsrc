@@ -1,5 +1,5 @@
 .\" sudo.8 - written with the -man macros that 2.11BSD's nroff has.
-.TH SUDO 8 "December 2, 2026"
+.TH SUDO 8 "December 7, 2026"
 .UC 2
 .SH NAME
 sudo \- run a command as another user
@@ -207,6 +207,8 @@ and
 .B targetpw
 in
 .IR sudoers (5)).
+A timestamp is written or renewed only by a request the policy allows:
+a correct password given for a command that is then refused leaves none.
 .SH ENVIRONMENT
 The command does not inherit the caller's environment.
 It is given:
@@ -300,6 +302,17 @@ Root can repair it with
 .IR visudo (8),
 which does not depend on
 .IR sudo .
+.TP
+.I "... changed while sudo was working; nothing was run"
+The program was replaced or rewritten after the policy was consulted,
+most likely while the password was being typed.
+Before it logs and runs a command
+.I sudo
+looks at the file once more, and it runs only the same file, untouched:
+the same device and inode with the same inode change time.
+The refusal is logged.
+This shortens the time in which a command can be exchanged; it cannot
+end it, and a policy should not name a program its user can replace.
 .TP
 .I "must be owned by root and have the setuid bit set"
 The program was installed without

@@ -49,7 +49,7 @@ typedef void sigret_t;
 #define ISALNUM(c)	(ISALPHA(c) || ISDIGIT(c))
 #define ISBLANK(c)	((c) == ' ' || (c) == '\t')
 
-#define SUDO_VERSION	"1.0"
+#define SUDO_VERSION	"1.3"
 
 /* Fixed locations.  None can be changed from the command line or environment. */
 #define PATH_SUDOERS	"/etc/sudoers"

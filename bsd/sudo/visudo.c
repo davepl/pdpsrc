@@ -226,6 +226,14 @@ char **argv;
 	existed = stat(sudoers, &orig) == 0;
 	created = !existed;
 	fd = open(sudoers, O_RDWR | O_CREAT, 0440);
+	if (fd < 0 && existed) {
+		/*
+		 * A draft this user made earlier is mode 0440, which its
+		 * owner cannot open for writing.  The descriptor is only
+		 * read and locked; the edit goes in by rename.
+		 */
+		fd = open(sudoers, O_RDONLY, 0);
+	}
 	if (fd < 0) {
 		perror(sudoers);
 		exit(1);
@@ -273,7 +281,12 @@ char **argv;
 			cleanup();
 			exit(1);
 		}
-		if (check(tmpfile_name, 0) == 0)
+		/*
+		 * The copy is not yet owned as sudo demands, but the files
+		 * the real policy includes must be, or sudo will refuse the
+		 * installed file.  A draft (-f) is checked for syntax alone.
+		 */
+		if (check(tmpfile_name, isdefault ? 2 : 0) == 0)
 			break;
 		line = 0;
 		if (parse_errfile && strcmp(parse_errfile, tmpfile_name) == 0)
@@ -295,7 +308,15 @@ char **argv;
 		exit(0);
 	}
 
-	/* Install: the standard owner and mode, or the old file's for -f. */
+	/*
+	 * Install: the standard owner and mode, or the old file's for -f.
+	 * A signal from here on must not run cleanup(): arriving just after
+	 * the rename, it would remove a new policy file that is in place.
+	 */
+	signal(SIGHUP, SIG_IGN);
+	signal(SIGINT, SIG_IGN);
+	signal(SIGTERM, SIG_IGN);
+	signal(SIGQUIT, SIG_IGN);
 	if (isdefault || !existed) {
 		orig.st_uid = isdefault ? 0 : getuid();
 		orig.st_gid = isdefault ? 0 : getgid();

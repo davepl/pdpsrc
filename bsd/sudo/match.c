@@ -3,6 +3,12 @@
  */
 
 #include "sudo.h"
+#ifdef pdp11
+#include <sys/dir.h>
+#define dirent direct
+#else
+#include <dirent.h>
+#endif
 
 char	*host_long = "localhost";	/* lower case, set by the caller */
 char	*host_short = "localhost";
@@ -10,7 +16,7 @@ char	*host_short = "localhost";
 /* The command the user asked for, if it was found; set by the caller. */
 struct stat *match_cmnd_st;
 
-static char *safe_cmnd;		/* set when a rule names the file itself */
+static char *safe_cmnd;		/* the policy's own name for the user's file */
 
 /* True if a pattern holds a wildcard or an escape. */
 int
@@ -262,9 +268,9 @@ char *s;
 /*
  * True if a path is absolute and has no empty, "." or ".." component,
  * so that it names the file it appears to name.  Only such a path may
- * match a wildcard.  A star standing for one directory would otherwise
- * take ".." as well, and a rule written for bin/tool in each directory
- * under /home would also cover /bin/tool.
+ * match a wildcard by its spelling.  A star standing for one directory
+ * would otherwise take ".." as well, and a rule written for bin/tool in
+ * each directory under /home would also cover /bin/tool.
  */
 static int
 path_plain(s)
@@ -286,25 +292,122 @@ char *s;
 	return 1;
 }
 
-/* Does one sudoers command entry cover this command and argument string? */
+/* A directory that ends in a slash, a name, and perhaps one more slash. */
+static char *
+path_join(dir, name, slash)
+char *dir, *name;
+int slash;
+{
+	char *p;
+
+	p = emalloc((unsigned)(strlen(dir) + strlen(name) + 2));
+	strcpy(p, dir);
+	strcat(p, name);
+	if (slash)
+		strcat(p, "/");
+	return p;
+}
+
+/*
+ * Is the file called base in dir the one the user asked for?  Returns its
+ * path there, for sudo to run in place of the user's, or 0.
+ */
+static char *
+same_file(dir, base)
+char *dir, *base;
+{
+	struct stat sb;
+	char *path;
+
+	path = path_join(dir, base, 0);
+	if (stat(path, &sb) == 0 && sb.st_dev == match_cmnd_st->st_dev &&
+	    sb.st_ino == match_cmnd_st->st_ino)
+		return path;
+	free(path);
+	return 0;
+}
+
+/*
+ * Look for the user's file among those a pattern covers: under dir, which
+ * ends in a slash, by the rest of the pattern.  Only a file with the
+ * command's own last component is looked at, so a directory is read
+ * only where a wildcard stands for one.  Returns the path found, or 0.
+ */
+static char *
+find_same(dir, pat, base)
+char *dir, *pat, *base;
+{
+	DIR *d;
+	struct dirent *de;
+	char *slash, *comp, *sub, *found;
+	int n;
+
+	if ((slash = strchr(pat, '/')) == 0)
+		return glob_match(pat, base, 1) ? same_file(dir, base) : (char *)0;
+	n = slash - pat;
+	comp = emalloc((unsigned)n + 1);
+	strncpy(comp, pat, n);
+	comp[n] = 0;
+	found = 0;
+	if (!has_meta(comp)) {
+		sub = path_join(dir, comp, 1);
+		found = find_same(sub, slash + 1, base);
+		free(sub);
+	} else if ((d = opendir(dir)) != 0) {
+		while (found == 0 && (de = readdir(d)) != 0) {
+			if (strcmp(de->d_name, ".") == 0 ||
+			    strcmp(de->d_name, "..") == 0 ||
+			    !glob_match(comp, de->d_name, 1))
+				continue;
+			sub = path_join(dir, de->d_name, 1);
+			found = find_same(sub, slash + 1, base);
+			free(sub);
+		}
+		closedir(d);
+	}
+	free(comp);
+	return found;
+}
+
+/*
+ * Does one sudoers command entry cover this command and argument string?
+ *
+ * Each kind of entry is first compared with the command as the user wrote
+ * it.  The same file can be reached by other spellings: "./prog" from its
+ * directory, "/dir//prog", a link.  An entry that excludes a program must
+ * not be passed by respelling it, and one that allows a program should
+ * allow it however it is reached.  So when the spelling does not match,
+ * the user's file is looked for, by device and inode, under the names the
+ * entry covers and with the command's own last component.  If it is
+ * there, the entry matches and sudo runs the name found.
+ */
 static int
 cmnd_leaf(m, cmnd, args)
 struct member *m;
 char *cmnd, *args;
 {
 	struct stat sb;
-	char *spec;
-	int len;
+	char *spec, *safe, *base;
+	int len, ok;
 
 	spec = m->name;
+	safe = 0;
 	len = strlen(spec);
+	base = basename_of(cmnd);
 	if (len > 0 && spec[len - 1] == '/') {
 		/* a directory: any command directly inside it */
-		if (strncmp(cmnd, spec, len) != 0 || cmnd[len] == 0 ||
-		    strchr(cmnd + len, '/') != 0)
+		if (strncmp(cmnd, spec, len) == 0 && cmnd[len] != 0 &&
+		    strchr(cmnd + len, '/') == 0)
+			;		/* written as the policy writes it */
+		else if (match_cmnd_st == 0 ||
+		    (safe = same_file(spec, base)) == 0)
 			return 0;
 	} else if (has_meta(spec)) {
-		if (!path_plain(cmnd) || !glob_match(spec, cmnd, 1))
+		if (path_plain(cmnd) && glob_match(spec, cmnd, 1))
+			;		/* the spelling matches */
+		else if (match_cmnd_st == 0 || spec[0] != '/' ||
+		    !glob_match(basename_of(spec), base, 1) ||
+		    (safe = find_same("/", spec + 1, base)) == 0)
 			return 0;
 	} else if (strcmp(spec, cmnd) != 0) {
 		/*
@@ -317,13 +420,18 @@ char *cmnd, *args;
 		    sb.st_dev != match_cmnd_st->st_dev ||
 		    sb.st_ino != match_cmnd_st->st_ino)
 			return 0;
-		safe_cmnd = spec;
+		safe = spec;
 	}
 	if (m->args == 0)
-		return 1;
-	if (m->args[0] == 0)
-		return args[0] == 0;
-	return glob_match(m->args, args, 0);
+		ok = 1;
+	else if (m->args[0] == 0)
+		ok = args[0] == 0;
+	else
+		ok = glob_match(m->args, args, 0);
+	/* only the entry that matches in full says which path is run */
+	if (ok)
+		safe_cmnd = safe;
+	return ok;
 }
 
 static int
@@ -340,6 +448,7 @@ char *cmnd, *args;
 		switch (m->type) {
 		case M_ALL:
 			r = ALLOW;
+			safe_cmnd = 0;
 			break;
 		case M_ALIAS:
 			a = alias_find(m->name, A_CMND);
@@ -358,6 +467,19 @@ char *cmnd, *args;
 			rc = m->negated ? !r : r;
 	}
 	return rc;
+}
+
+/* Is this the default target?  runas_default is a name or "#uid". */
+static int
+is_runas_default(id)
+struct ident *id;
+{
+	char *d;
+
+	d = def.runas_default;
+	if (d[0] == '#')
+		return is_number(d + 1) && atol(d + 1) == (long)id->uid;
+	return strcmp(d, id->name) == 0;
 }
 
 /*
@@ -396,7 +518,7 @@ struct lookup *res;
 				if (cmnd == 0)
 					continue;
 				if (cs->runas == 0) {
-					if (strcmp(runas->name, def.runas_default) != 0)
+					if (!is_runas_default(runas))
 						continue;
 				} else if (list_match(cs->runas, A_RUNAS, runas) != ALLOW)
 					continue;
