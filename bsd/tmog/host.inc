@@ -1,4 +1,4 @@
-/* Unprivileged NetBSD and Linux samplers for tmog.c. The PDP-11 sampler
+/* Unprivileged NetBSD, Linux and macOS samplers for tmog.c. The PDP-11 sampler
  * stays in tmog.c so its native structures and tiny data space are intact.
  * No subprocesses, kernel-memory devices, or special permissions here. */
 #include <fcntl.h>
@@ -10,8 +10,14 @@
 #include <uvm/uvm_extern.h>
 #elif defined(__linux__)
 #include <dirent.h>
+#elif defined(__APPLE__)
+#include <sys/param.h>
+#include <sys/sysctl.h>
+#include <libproc.h>
+#include <mach/mach.h>
+#include <mach/mach_time.h>
 #else
-#error tmog host backend is implemented for NetBSD and Linux
+#error tmog host backend is implemented for NetBSD, Linux and macOS
 #endif
 
 struct host_sample {
@@ -32,11 +38,13 @@ as_long(uint64_t n)
     return n > LONG_MAX ? LONG_MAX : (long)n;
 }
 
+#ifndef __APPLE__
 static long
 pages_in_kib(int64_t n)
 {
     return n < 0 ? -1L : as_long((uint64_t)n * page_kib);
 }
+#endif
 
 static int
 host_order(const void *a, const void *b)
@@ -297,6 +305,177 @@ arguments(struct row *r, int room)
     return host_args(text, room, data, size);
 }
 
+#elif defined(__APPLE__)
+
+static mach_timebase_info_data_t timebase;
+
+/* proc_taskinfo times are Mach absolute-time units, which are nanoseconds
+ * on Intel but not on Apple silicon. Return centiseconds (hz is 100). */
+static uint64_t
+mach_centiseconds(uint64_t t)
+{
+    long double ns = (long double)t * timebase.numer / timebase.denom;
+    return (uint64_t)(ns / (1000000000.0L / hz));
+}
+
+static int
+host_totals(uint64_t *ticks)
+{
+    host_cpu_load_info_data_t load;
+    vm_statistics64_data_t vm;
+    mach_msg_type_number_t n = HOST_CPU_LOAD_INFO_COUNT;
+    mach_port_t host = mach_host_self();
+    struct xsw_usage swap;
+    uint64_t memsize, used;
+    size_t size = sizeof(memsize);
+
+    if (host_statistics(host, HOST_CPU_LOAD_INFO, (host_info_t)&load, &n)
+        != KERN_SUCCESS) return 0;
+    ticks[0] = load.cpu_ticks[CPU_STATE_USER];
+    ticks[1] = load.cpu_ticks[CPU_STATE_NICE];
+    ticks[2] = load.cpu_ticks[CPU_STATE_SYSTEM];
+    ticks[3] = load.cpu_ticks[CPU_STATE_IDLE];
+    if (sysctlbyname("hw.memsize", &memsize, &size, NULL, 0) < 0 ||
+        size != sizeof(memsize)) return 0;
+    n = HOST_VM_INFO64_COUNT;
+    if (host_statistics64(host, HOST_VM_INFO64, (host_info64_t)&vm, &n)
+        != KERN_SUCCESS) return 0;
+    /* Activity Monitor's "Memory Used": app memory, wired and compressed.
+     * The rest, cached files included, is free for applications to take. */
+    used = (uint64_t)vm.internal_page_count - vm.purgeable_count +
+        vm.wire_count + vm.compressor_page_count;
+    totalmem = memsize / 1024;
+    used *= page_kib;
+    free_memory = used >= totalmem ? 0 : totalmem - used;
+    size = sizeof(swap);
+    if (sysctlbyname("vm.swapusage", &swap, &size, NULL, 0) < 0 ||
+        size != sizeof(swap)) return 0;
+    totalswap = swap.xsu_total / 1024;
+    freeswap = swap.xsu_avail / 1024;
+    return 1;
+}
+
+static int
+host_processes(void)
+{
+    static struct kinfo_proc *snapshot;
+    static unsigned int capacity;
+    int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0 };
+    struct kinfo_proc *p, *table;
+    struct proc_taskinfo task;
+    struct row *r;
+    size_t size, i;
+    unsigned int attempt;
+    uint64_t ticks;
+    const char *tty;
+    int have_task;
+
+    /* Retry when the process table grows between sizing and snapshot. */
+    for (attempt = 0; attempt < 8; attempt++) {
+        if (!capacity || attempt) {
+            size = 0;
+            if (sysctl(mib, 3, NULL, &size, NULL, 0) < 0) return 0;
+            if (size / sizeof(*p) >= INT_MAX - 16U) return 0;
+            i = size / sizeof(*p) + 16;
+            if (i <= capacity) i = capacity + 1U;
+            table = grow_table(snapshot, &capacity, sizeof(*p), i);
+            if (!table) return 0;
+            snapshot = table;
+        }
+        size = capacity * sizeof(*p);
+        if (!sysctl(mib, 3, snapshot, &size, NULL, 0)) {
+            if (size / sizeof(*p) < capacity) break;
+        } else if (errno != ENOMEM) return 0;
+    }
+    if (attempt == 8) return 0;
+    for (i = 0; i < size / sizeof(*p); i++) {
+        p = &snapshot[i];
+        if (!(r = host_row(p->kp_proc.p_pid))) return 0;
+        r->ppid = p->kp_eproc.e_ppid;
+        r->uid = p->kp_eproc.e_ucred.cr_uid;
+        r->nice = p->kp_proc.p_nice;
+        r->start = p->kp_proc.p_starttime.tv_sec;
+        r->identity = (uint64_t)p->kp_proc.p_starttime.tv_sec * 1000000 +
+            p->kp_proc.p_starttime.tv_usec;
+        snprintf(r->command, sizeof(r->command), "%.63s", p->kp_proc.p_comm);
+        /* Without root, macOS describes only the caller's own tasks. */
+        have_task = p->kp_proc.p_stat != SZOMB &&
+            proc_pidinfo(r->pid, PROC_PIDTASKINFO, 0, &task, sizeof(task)) ==
+            (int)sizeof(task);
+        r->pri = have_task ? task.pti_priority : p->kp_proc.p_priority;
+        /* p_comm stops at 16 characters; proc_name has up to 32. */
+        if (have_task) {
+            char name[2 * MAXCOMLEN + 1];
+            if (proc_name(r->pid, name, sizeof(name)) > 0)
+                snprintf(r->command, sizeof(r->command), "%.63s", name);
+        }
+        /* p_stat is SRUN for any live process; its threads say more. */
+        switch (p->kp_proc.p_stat) {
+        case SIDL: r->state = 'I'; break;
+        case SSTOP: r->state = 'T'; break;
+        case SZOMB: r->state = 'Z'; break;
+        default: r->state = have_task && task.pti_numrunning ? 'R' : 'S';
+        }
+        if (p->kp_eproc.e_tdev != NODEV) {
+            tty = devname(p->kp_eproc.e_tdev, S_IFCHR);
+            if (tty && !strncmp(tty, "tty", 3)) tty += 3;
+            snprintf(r->tty_name, sizeof(r->tty_name), "%.4s", tty ? tty : "?");
+        }
+        r->valid = have_task;
+        ticks = UINT64_MAX;
+        if (have_task) {
+            r->text = as_long(task.pti_virtual_size / 1024);
+            r->data = as_long(task.pti_resident_size / 1024);
+            ticks = mach_centiseconds(task.pti_total_user) +
+                mach_centiseconds(task.pti_total_system);
+        }
+        host_finish_row(r, ticks, UINT64_MAX, UINT64_MAX);
+    }
+    return 1;
+}
+
+/* KERN_PROCARGS2 is argc, the executable's path, padding, then argv and
+ * the environment. Pass on argv alone, once the process is known to be
+ * the same one the row describes. */
+static char *
+arguments(struct row *r, int room)
+{
+    static char text[64];
+    static char *data;
+    static size_t data_size;
+    struct proc_bsdinfo info;
+    int mib[3] = { CTL_KERN, KERN_PROCARGS2, r->pid };
+    size_t size, i, start;
+    int argc, n;
+
+    text[0] = 0;
+    if (room < 1 || r->pid <= 0 || !r->valid) return text;
+    if (!data) {
+        size = sizeof(int);
+        if (sysctlbyname("kern.argmax", &n, &size, NULL, 0) < 0 || n <= 0)
+            n = 262144;
+        if (!(data = malloc((size_t)n))) return text;
+        data_size = n;
+    }
+    size = data_size;
+    if (sysctl(mib, 3, data, &size, NULL, 0) < 0 || size <= sizeof(argc))
+        return text;
+    if (proc_pidinfo(r->pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) !=
+        (int)sizeof(info) || (uint64_t)info.pbi_start_tvsec * 1000000 +
+        info.pbi_start_tvusec != r->identity) return text;
+    memcpy(&argc, data, sizeof(argc));
+    i = sizeof(argc);
+    while (i < size && data[i]) i++;
+    while (i < size && !data[i]) i++;
+    start = i;
+    for (n = 0; n < argc && i < size; n++) {
+        while (i < size && data[i]) i++;
+        if (i < size) i++;
+    }
+    if (room >= sizeof(text)) room = sizeof(text) - 1;
+    return host_args(text, room, data + start, i - start);
+}
+
 #else /* Linux */
 
 static int
@@ -491,8 +670,14 @@ static int
 setup(void)
 {
     size_t i;
-#ifdef __NetBSD__
+#if defined(__NetBSD__) || defined(__APPLE__)
     size_t size = sizeof(boottime);
+#ifdef __APPLE__
+    if (mach_timebase_info(&timebase) != KERN_SUCCESS || !timebase.denom) {
+        strcpy(error_text, "cannot read the Mach time base");
+        return 0;
+    }
+#endif
     if (sysctlbyname("kern.boottime", &boottime, &size, NULL, 0) < 0 ||
         size != sizeof(boottime)) {
 #else
@@ -507,7 +692,7 @@ setup(void)
         strcpy(error_text, "cannot read page size or clock rate");
         return 0;
     }
-    hz = 100; /* common centisecond units for both hosts' process counters */
+    hz = 100; /* common centisecond units for every host's process counters */
     if (gethostname(hostname, sizeof(hostname) - 1) != 0)
         strcpy(hostname, "localhost");
     for (i = 0; hostname[i] && hostname[i] != '.'; i++)

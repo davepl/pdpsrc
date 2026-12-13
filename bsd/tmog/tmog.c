@@ -1,5 +1,5 @@
 /*
- * tmog -- a process monitor for 2.11BSD, NetBSD and Linux.
+ * tmog -- a process monitor for 2.11BSD, NetBSD, Linux and macOS.
  *
  * It is a top under a name of its own, so that it can be installed
  * beside the system's /usr/ucb/top.
@@ -665,7 +665,7 @@ row_id *ai, *bi;
     case 3: n = a->nice - b->nice; break;
     case 4: n = cmp_long((long)b->text, (long)a->text); break;
     case 5: n = cmp_long((long)b->data, (long)a->data); break;
-#if defined(TMOG_MODERN) && defined(__linux__)
+#if defined(TMOG_MODERN) && defined(TMOG_NO_STACK)
     case 6: n = cmp_long((long)a->ppid, (long)b->ppid); break;
 #else
     case 6: n = cmp_long((long)b->stack, (long)a->stack); break;
@@ -708,11 +708,11 @@ user_count()
 #endif
 
 static void
-putrow(y, text, reverse)
-int y, reverse;
+putrow(y, text, style)
+int y, style;
 char *text;
 {
-    screen_row(y, text, reverse);
+    screen_row(y, text, style);
 }
 
 #ifndef TMOG_MODERN
@@ -813,6 +813,8 @@ static char *legend[NLEGEND] = {
     "VSZ/RSS: virtual/resident KiB (m=MiB,g=GiB); TIME: seconds (h=hours); CPU%: interval",
 #ifdef __NetBSD__
     "STK: stack KiB; R/s,W/s: block operations/sec; Mem: UVM-managed RAM",
+#elif defined(__APPLE__)
+    "Mem used: app, wired and compressed memory; others' processes need root",
 #else
     "Mem free: RAM available to applications, including reclaimable cache",
 #endif
@@ -851,7 +853,7 @@ int y, emit;
             if (emit) {
                 memcpy(line, s, n);
                 line[n] = 0;
-                putrow(y + used, line, 0);
+                putrow(y + used, line, SCREEN_LABEL);
             }
             used++;
             s += n;
@@ -863,7 +865,7 @@ int y, emit;
 
 /* What each -o number sorts by, for the line that counts hidden rows. */
 static char *order_name[] = {
-#if defined(TMOG_MODERN) && defined(__linux__)
+#if defined(TMOG_MODERN) && defined(TMOG_NO_STACK)
     "PID", "UID", "PR", "NI", "VSZ", "RSS", "PPID", "S", "TIME",
 #elif defined(TMOG_MODERN)
     "PID", "UID", "PR", "NI", "VSZ", "RSS", "STK", "S", "TIME",
@@ -893,20 +895,20 @@ draw()
         screen_finish();
         return;
     }
-    putrow(0, first, 0);
-    putrow(1, second, 0);
+    putrow(0, first, SCREEN_BRIGHT);
+    putrow(1, second, SCREEN_LABEL);
     sprintf(line, "Tasks: %3d total, %d running, %d sleeping, %d stopped, %d zombie",
         count, running, sleeping, stopped, zombies);
-    putrow(2, line, 0);
+    putrow(2, line, SCREEN_LABEL);
     if (interval_valid)
         sprintf(line, "Cpu  : %3u.%u%% us, %3u.%u%% ni, %3u.%u%% sy, %3u.%u%% id",
             cpu[0] / 10, cpu[0] % 10, cpu[1] / 10, cpu[1] % 10,
             cpu[2] / 10, cpu[2] % 10, cpu[3] / 10, cpu[3] % 10);
     else strcpy(line, "Cpu  : waiting for interval sample");
-    putrow(3, line, 0);
+    putrow(3, line, SCREEN_LABEL);
 #ifdef TMOG_MODERN
     host_mem_line(line, sizeof(line), "Mem ", totalmem, free_memory);
-    putrow(4, line, 0);
+    putrow(4, line, SCREEN_LABEL);
     host_mem_line(line, sizeof(line), "Swap", totalswap, freeswap);
 #else
     /* Whole KiB, as on the web page. Convert before subtracting so that
@@ -916,37 +918,38 @@ draw()
     sprintf(line, "Mem  : %5luK total, %5luK free, %5luK used (%lu%%)",
         total, unused, total - unused,
         total ? (total - unused) * 100L / total : 0L);
-    putrow(4, line, 0);
+    putrow(4, line, SCREEN_LABEL);
     total = totalswap >> 10;
     unused = freeswap >> 10;
     sprintf(line, "Swap : %5luK total, %5luK free, %5luK used (%lu%%)",
         total, unused, total - unused,
         total ? (total - unused) * 100L / total : 0L);
 #endif
-    putrow(5, line, 0);
+    putrow(5, line, SCREEN_LABEL);
     if (help_on) {
-        putrow(6, "Keys: q quit  SPACE refresh  ^L redraw  I hide/show idle", 1);
+        putrow(6, "Keys: q quit  SPACE refresh  ^L redraw  I hide/show idle",
+            SCREEN_REVERSE | SCREEN_BRIGHT);
         putrow(8, "s change refresh delay (seconds)   o choose sort column", 0);
 #ifdef TMOG_MODERN
         putrow(9, "P CPU% then TIME   T total CPU time   N PID   M RSS", 0);
-#ifdef __linux__
-        putrow(12, "Order: 0 PID  1 UID  2 PR  3 NI  4 VSZ  5 RSS  6 PPID", 0);
+#ifdef TMOG_NO_STACK
+        putrow(12, "Order: 0 PID  1 UID  2 PR  3 NI  4 VSZ  5 RSS  6 PPID", SCREEN_LABEL);
 #else
-        putrow(12, "Order: 0 PID  1 UID  2 PR  3 NI  4 VSZ  5 RSS  6 STK", 0);
+        putrow(12, "Order: 0 PID  1 UID  2 PR  3 NI  4 VSZ  5 RSS  6 STK", SCREEN_LABEL);
 #endif
 #else
         putrow(9, "P CPU% then TIME   T total CPU time   N PID   M data size", 0);
-        putrow(12, "Order: 0 PID  1 UID  2 PR  3 NI  4 TEXT  5 DATA  6 STK", 0);
+        putrow(12, "Order: 0 PID  1 UID  2 PR  3 NI  4 TEXT  5 DATA  6 STK", SCREEN_LABEL);
 #endif
         putrow(10, "v other columns when too narrow for all   c hide/show arguments", 0);
         putrow(13, "       7 S  8 TIME  9 CPU%  10 COMMAND", 0);
         y = 15 + legend_rows(15, 1);
         putrow(y + 1, "h or ? closes help. Terminal size changes are automatic.", 0);
     } else {
-        putrow(STATUSROW, status_text, 0);
+        putrow(STATUSROW, status_text, SCREEN_BRIGHT);
         layout(screen_cols - 1, view);
         heading(line, sizeof(line));
-        putrow(HEADROW, line, 1);
+        putrow(HEADROW, line, SCREEN_REVERSE | SCREEN_HEAD);
         for (i = 0; i < count; i++) row_index[i] = i;
         qsort((char *)row_index, count, sizeof(*row_index), compare);
         /* The legend never costs a small screen its process rows. */
@@ -980,7 +983,7 @@ draw()
              * process on every frame; see format_row() in row.h. */
             format_row(line, sizeof(line), r, &when, show_arguments ?
                 arguments(r, argument_room(r)) : (char *)0);
-            putrow(y++, line, 0);
+            putrow(y++, line, r->state == 'R' ? SCREEN_BRIGHT : 0);
             want--;
         }
         if (eligible > 0) {
@@ -1041,7 +1044,7 @@ int size;
     answer[0] = 0;
     while (!want_quit && !want_resize) {
         sprintf(line, "%s%s", label, answer);
-        putrow(STATUSROW, line, 0);
+        putrow(STATUSROW, line, SCREEN_BRIGHT);
         screen_flush();
         c = keywait(1000000L);
         if (c == '\r' || c == '\n') return n > 0;

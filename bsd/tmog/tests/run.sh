@@ -10,6 +10,10 @@ trap 'exit 1' HUP INT TERM
 ${CC:-cc} -std=gnu89 -Wall -Wextra -Wno-unused-parameter \
     -Wno-deprecated-non-prototype -Iinclude screen-test.c -o "$testdir/screen-test"
 "$testdir/screen-test"
+${CC:-cc} -std=gnu89 -Wall -Wextra -Wno-unused-parameter \
+    -Wno-deprecated-non-prototype -Iinclude -DCOLOUR_TEST screen-test.c \
+    -o "$testdir/colour-test"
+"$testdir/colour-test"
 
 # header_text() has no kernel dependencies of its own. Extract its current
 # body so an implementation change cannot leave a copied test version behind.

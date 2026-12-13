@@ -20,6 +20,10 @@
  * A zombie has no user area: it keeps only its exit accounting in ticks. */
 #ifdef TMOG_MODERN
 #include <stdint.h>
+/* Linux and macOS offer no stack size or block-operation counts to show. */
+#if defined(__linux__) || defined(__APPLE__)
+#define TMOG_NO_STACK
+#endif
 typedef uid_t row_uid;
 struct row {
     int pid, ppid, pri, nice;
@@ -146,7 +150,7 @@ int width, view;
 #ifdef TMOG_MODERN
         if (c == C_FD || c == C_SEP || c == C_OVL || c == C_MEM)
             continue;
-#ifdef __linux__
+#ifdef TMOG_NO_STACK
         if (c == C_STK || c == C_READ || c == C_WRITE)
             continue;
 #endif

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the production binary against a real PTY on NetBSD or Linux."""
+"""Exercise the production binary against a real PTY on NetBSD, Linux or macOS."""
 import errno
 import fcntl
 import os
@@ -46,6 +46,15 @@ def smoke(term, quit_key):
 
     try:
         wait_for(rb"COMMAND")
+        # xterm has AF and 8 colours: white text, bold yellow labels, a bold
+        # red heading and green highlights.
+        # vt100 has no colour and keeps standout for the heading instead.
+        colours = set(re.findall(rb"\x1b\[3[1237]m", output))
+        if term == "xterm":
+            assert colours >= {b"\x1b[31m", b"\x1b[33m", b"\x1b[37m"}, colours
+            assert b"\x1b[1m" in output
+        else:
+            assert not colours, colours
         assert b"RSS" in screen(output) and b"VSZ" in screen(output)
         wait_for(rb"Mem\s*:\s*\d+K total,\s*\d+K free,\s*\d+K used")
         mem = re.search(rb"Mem\s*:\s*(\d+)K total,\s*(\d+)K free,\s*(\d+)K used",
@@ -64,7 +73,16 @@ def smoke(term, quit_key):
             os.write(master, b"q")
         else:
             p.send_signal(signal.SIGINT)
-        assert p.wait(timeout=10) == 0
+        # Keep reading: a full PTY (small on macOS) would block the last frame.
+        deadline = time.monotonic() + 10
+        while p.poll() is None and time.monotonic() < deadline:
+            if select.select([master], [], [], 0.1)[0]:
+                try:
+                    output.extend(os.read(master, 8192))
+                except OSError as e:
+                    if e.errno != errno.EIO:
+                        raise
+        assert p.wait(timeout=1) == 0
         after = termios.tcgetattr(slave)
         # NetBSD schedules typeahead reprocessing the next time a caller
         # reads from this tty after switching back to canonical input.

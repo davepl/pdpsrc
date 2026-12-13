@@ -44,8 +44,16 @@ char *screen_error;
 static char output_buffer[BUFSIZ];
 static char *image, *cap_store;
 static char *cm, *cl, *ce, *so, *se, *ti, *te, *ks, *ke;
-static char valid[MAXROWS], seen[MAXROWS], reverse_row[MAXROWS];
-static unsigned char row_length[MAXROWS];
+static char valid[MAXROWS], seen[MAXROWS], style_row[MAXROWS];
+static unsigned char row_length[MAXROWS], label_row[MAXROWS];
+/* Foreground colours by role: body, label, heading, bright. They exist
+ * only when termcap has AF and at least eight colours; otherwise rows use
+ * standout as before. Labels and headings are also bold when termcap has
+ * md and me. ink is what the terminal now shows, -1 unknown. */
+#define NINK 4
+static char *ink_on[NINK], *ink_off, *bold_on, *bold_off;
+static char ink_bold[NINK] = { 0, 1, 1, 0 };
+static int inks, ink = -1;
 static int term_rows, term_cols, tty_saved, active;
 static int output_pending;
 static tty_settings savedtty;
@@ -67,6 +75,52 @@ int rows;
 }
 
 static void
+paint(role)
+int role;
+{
+    if (role == ink) return;
+    /* me ends bold but also the colour, so a colour always follows. */
+    if (bold_on && ink >= 0 && ink_bold[ink] && !ink_bold[role])
+        emit(bold_off, 1);
+    if (bold_on && ink_bold[role] && (ink < 0 || !ink_bold[ink]))
+        emit(bold_on, 1);
+    emit(ink_on[role], 1);
+    ink = role;
+}
+
+/* Decode AF for each role once; tgoto's result is a static buffer. */
+static void
+color_setup(af, off, md, me)
+char *af, *off, *md, *me;
+{
+    /* White text, yellow labels, red headings, green highlights. */
+    static int number[NINK] = { 7, 3, 1, 2 };
+    char *p, *q;
+    int i, n, bytes;
+
+    n = tgetnum("Co");
+    if (!af || !*af || !off || !*off || n < 8 || getenv("NO_COLOR"))
+        return;
+    if (n >= 16) number[0] = 15, number[3] = 10;
+    bytes = 0;
+    for (i = 0; i < NINK; i++) bytes += strlen(tgoto(af, 0, number[i])) + 1;
+    p = (char *)malloc(bytes);
+    if (!p) return;
+    for (i = 0; i < NINK; i++) {
+        q = tgoto(af, 0, number[i]);
+        ink_on[i] = p;
+        strcpy(p, q);
+        p += strlen(q) + 1;
+    }
+    if (md && *md && me && *me) {
+        bold_on = md;
+        bold_off = off = me;
+    }
+    ink_off = off;
+    inks = 1;
+}
+
+static void
 position(y, x)
 int y, x;
 {
@@ -83,7 +137,7 @@ capabilities()
 #else
     char entry[1024], area[1024];
 #endif
-    char *raw[12], *p, *term;
+    char *raw[12], *p, *term, *af, *off, *md, *me;
     char **dest[12];
     int i, bytes;
 
@@ -98,7 +152,12 @@ capabilities()
      * Its input buffer and decoded strings are temporary stack storage.
      * Keep only the decoded bytes we need once initialization returns. */
 #ifdef TMOG_MODERN
-    for (i = 0; i < 12; i++) raw[i] = tgetstr(codes[i], NULL);
+    for (i = 0; i < 12; i++) raw[i] = tgetstr((char *)codes[i], NULL);
+    af = tgetstr("AF", NULL);
+    off = tgetstr("op", NULL);
+    md = tgetstr("md", NULL);
+    me = tgetstr("me", NULL);
+    if (!off) off = me;
     dest[0] = &cm; dest[1] = &cl; dest[2] = &ce; dest[3] = &so;
     dest[4] = &se; dest[5] = &ti; dest[6] = &te; dest[7] = &ks;
     dest[8] = &ke; dest[9] = &BC; dest[10] = &UP;
@@ -116,6 +175,11 @@ capabilities()
     raw[9] = tgetstr("bc", &p); dest[9] = &BC;
     raw[10] = tgetstr("up", &p); dest[10] = &UP;
     raw[11] = tgetstr("pc", &p);
+    af = tgetstr("AF", &p);
+    off = tgetstr("op", &p);
+    md = tgetstr("md", &p);
+    me = tgetstr("me", &p);
+    if (!off) off = me;
 #endif
     if (!raw[0] || !*raw[0] || !raw[1] || !*raw[1] ||
         !raw[2] || !*raw[2]) {
@@ -146,10 +210,15 @@ capabilities()
     memcpy(cap_store, area, bytes);
     for (i = 0; i < 11; i++)
         *dest[i] = raw[i] ? cap_store + (raw[i] - area) : NULL;
+    if (af) af = cap_store + (af - area);
+    if (off) off = cap_store + (off - area);
+    if (md) md = cap_store + (md - area);
+    if (me) me = cap_store + (me - area);
 #endif
     PC = raw[11] ? *raw[11] : 0;
     /* A magic-cookie standout mode consumes screen columns. */
     if (!so || !se || tgetnum("sg") > 0) so = se = NULL;
+    color_setup(af, off, md, me);
     return 1;
 }
 
@@ -250,8 +319,8 @@ screen_begin()
 }
 
 void
-screen_row(y, text, reverse)
-int y, reverse;
+screen_row(y, text, style)
+int y, style;
 char *text;
 {
     char line[MAXCOLS];
@@ -260,13 +329,17 @@ char *text;
      * them in word registers instead of repeatedly fetching stack locals. */
     register char *old;
     register int n, start;
-    int end, oldlen, same, i;
+    int end, oldlen, same, i, reverse, body, split;
 
     if (!active || y < 0 || y >= screen_rows) return;
     seen[y] = 1;
-    reverse = reverse && so != NULL;
+    /* Colour replaces standout; without colour only standout remains. */
+    if (inks) style &= ~SCREEN_REVERSE;
+    else style &= so ? SCREEN_REVERSE : 0;
+    reverse = style & SCREEN_REVERSE;
+    body = style & SCREEN_HEAD ? 2 : style & SCREEN_BRIGHT ? 3 : 0;
     old = image + y * screen_cols;
-    same = valid[y] && reverse_row[y] == reverse;
+    same = valid[y] && style_row[y] == style;
     /* Cached text is already sanitized. Exact equality therefore proves
      * that another copy/filter/length pass cannot change the visible row.
      * Truncated or unsanitized strings take the ordinary bounded path. */
@@ -274,6 +347,15 @@ char *text;
     for (n = 0; text[n] && n < screen_cols - 1; n++)
         line[n] = text[n] >= ' ' && text[n] <= '~' ? text[n] : '?';
     line[n] = 0;
+    /* A label runs to the first colon followed by a space. */
+    split = 0;
+    if (style & SCREEN_LABEL)
+        for (i = 0; i + 1 < n; i++)
+            if (line[i] == ':' && line[i + 1] == ' ') {
+                split = i + 1;
+                break;
+            }
+    if (same && label_row[y] != split) same = 0;
     oldlen = valid[y] ? row_length[y] : 0;
     start = 0;
     /* Unchanged cells keep both their characters and their attributes.
@@ -289,13 +371,17 @@ char *text;
         while (end > start && old[end - 1] == line[end - 1]) end--;
     position(y, start);
     if (reverse) emit(so, 1);
-    for (i = start; i < end; i++) putchar(line[i]);
+    for (i = start; i < end; i++) {
+        if (inks) paint(i < split ? 1 : body);
+        putchar(line[i]);
+    }
     if (reverse) emit(se, 1);
     /* Clear only when shortening, or when this row has no known image. */
     if (!valid[y] || oldlen > n) emit(ce, 1);
     strcpy(old, line);
     row_length[y] = n;
-    reverse_row[y] = reverse;
+    style_row[y] = style;
+    label_row[y] = split;
     valid[y] = 1;
 }
 
@@ -329,6 +415,8 @@ screen_stop()
 {
     if (active) {
         position(screen_rows - 1, 0);
+        if (inks && ink >= 0) emit(ink_off, 1);
+        ink = -1;
         emit(ce, 1);
         emit(ke, 1);
         emit(te, 1);

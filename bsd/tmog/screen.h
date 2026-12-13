@@ -9,3 +9,9 @@ extern char *screen_error;
 int screen_start();
 void screen_begin(), screen_row(), screen_finish(), screen_flush();
 void screen_clear(), screen_stop();
+
+/* screen_row styles, or'd together. Without colour only REVERSE shows. */
+#define SCREEN_REVERSE 1        /* standout when colour is unavailable */
+#define SCREEN_LABEL 2          /* text through the first ": " as a label */
+#define SCREEN_HEAD 4           /* the whole row as a column heading */
+#define SCREEN_BRIGHT 8         /* the whole row highlighted */

@@ -13,7 +13,7 @@ all: FORCE
 	@machine=`uname -m`; os=`uname -s`; \
 	for dir in ${SUBDIRS}; do \
 		case "$$dir:$$machine:$$os" in \
-		tmog:*:NetBSD|tmog:*:Linux|tmog:pdp11:*|tmog:pdp-11:*) ;; \
+		tmog:*:NetBSD|tmog:*:Linux|tmog:*:Darwin|tmog:pdp11:*|tmog:pdp-11:*) ;; \
 		tmog:*) echo "===> tmog (no backend for $$os; skipped)"; continue ;; \
 		asmsieve:pdp11:*|asmsieve:pdp-11:*|seektest:pdp11:*|seektest:pdp-11:*|vmsieve:pdp11:*|vmsieve:pdp-11:*) ;; \
 		asmsieve:*|seektest:*|vmsieve:*) echo "===> $$dir (PDP-11 only; skipped)"; continue ;; \

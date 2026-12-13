@@ -15,7 +15,14 @@
 static int ttyflags = ORIGINAL_FLAGS, columns = 80, lines = 24;
 static int term_result = 1, missing_cap, fail_set, fail_alloc;
 static int cursor_x, cursor_y, standout_on, in_control;
-static char cells[50][160], attrs[50][160];
+static char cells[50][160], attrs[50][160], cell_ink[50][160];
+static char cell_bold[50][160];
+static int current_ink = -1, ink_resets, bold;
+#ifdef COLOUR_TEST
+static int colours = 8;
+#else
+static int colours = -1;
+#endif
 static char output[30000];
 static unsigned used;
 static unsigned flushes;
@@ -32,6 +39,8 @@ static int test_putc(int c)
         /* The rightmost terminal column is deliberately never written. */
         assert(columns == 0 || columns > 160 || cursor_x < columns - 1);
         cells[cursor_y][cursor_x] = c;
+        cell_ink[cursor_y][cursor_x] = current_ink;
+        cell_bold[cursor_y][cursor_x] = bold;
         attrs[cursor_y][cursor_x++] = standout_on;
     }
     return c;
@@ -80,7 +89,8 @@ int tgetent(char *buf, char *term) { return term_result; }
 
 int tgetnum(char *name)
 {
-    return !strcmp(name, "co") ? 80 : !strcmp(name, "li") ? 65 : -1;
+    return !strcmp(name, "co") ? 80 : !strcmp(name, "li") ? 65 :
+        !strcmp(name, "Co") ? colours : -1;
 }
 
 char *tgetstr(char *name, char **p)
@@ -97,13 +107,22 @@ char *tgetstr(char *name, char **p)
 char *tgoto(char *s, int x, int y)
 {
     static char b[32];
-    sprintf(b, "[%d,%d]", y, x);
+    if (!strcmp(s, "<AF>")) sprintf(b, "{%d}", y);
+    else sprintf(b, "[%d,%d]", y, x);
     return b;
 }
 
 int tputs(char *s, int count, int (*fn)())
 {
-    if (*s == '[') {
+    if (*s == '{') {
+        current_ink = atoi(s + 1);
+    } else if (!strcmp(s, "<op>") || !strcmp(s, "<me>")) {
+        current_ink = -1;
+        bold = 0;
+        ink_resets++;
+    } else if (!strcmp(s, "<md>")) {
+        bold = 1;
+    } else if (*s == '[') {
         assert(sscanf(s, "[%d,%d]", &cursor_y, &cursor_x) == 2);
     } else if (!strcmp(s, "<cl>")) {
         memset(cells, ' ', sizeof(cells));
@@ -159,6 +178,95 @@ static void random_frames(void)
     }
 }
 
+#ifdef COLOUR_TEST
+/* The colour each cell should have, worked out here from the styles'
+ * meaning rather than from the renderer's own split. */
+static void ink_row_equals(int y, char *text, int style)
+{
+    int i, n = strlen(text), split = 0;
+    int body = style & SCREEN_HEAD ? 1 : style & SCREEN_BRIGHT ? 2 : 7;
+    char *colon = strstr(text, ": ");
+    if ((style & SCREEN_LABEL) && colon) split = colon - text + 1;
+    for (i = 0; i < 160; i++) {
+        assert(cells[y][i] == (i < n ? text[i] : ' '));
+        assert(attrs[y][i] == 0);   /* colour replaces standout */
+        if (i < n) {
+            assert(cell_ink[y][i] == (i < split ? 3 : body));
+            assert(cell_bold[y][i] == (i < split || body == 1));
+        }
+    }
+}
+
+int main(void)
+{
+    static char *words[] = { "Mem", "Cpu  ", "x", "Load average", "TTY" };
+    static int styles[] = { 0, SCREEN_LABEL, SCREEN_REVERSE | SCREEN_HEAD,
+        SCREEN_BRIGHT, SCREEN_REVERSE | SCREEN_BRIGHT, SCREEN_LABEL };
+    char expected[12][40];
+    int style[12], frame, y, n;
+    unsigned seed = 11;
+
+    (void)random_frames;        /* the monochrome build's test */
+    setenv("TERM", "test", 1);
+    columns = 40; lines = 12;
+    assert(screen_start());
+    screen_begin();
+    screen_row(0, "Mem  : 5K total, 1K free", SCREEN_LABEL);
+    screen_row(1, "  PID USER", SCREEN_REVERSE | SCREEN_HEAD);
+    screen_row(2, "host - 12:00:01 up 3d", SCREEN_BRIGHT);
+    screen_row(3, "   12 dave  sh", 0);
+    screen_row(4, "no label here", SCREEN_LABEL);
+    screen_finish();
+    ink_row_equals(0, "Mem  : 5K total, 1K free", SCREEN_LABEL);
+    ink_row_equals(1, "  PID USER", SCREEN_HEAD);
+    ink_row_equals(2, "host - 12:00:01 up 3d", SCREEN_BRIGHT);
+    ink_row_equals(3, "   12 dave  sh", 0);
+    ink_row_equals(4, "no label here", SCREEN_LABEL);
+    /* Same characters, new label boundary or style: cells must recolour. */
+    screen_begin();
+    screen_row(0, "Mem  :x5K total, 1K: free", SCREEN_LABEL);
+    screen_row(1, "  PID USER", SCREEN_REVERSE | SCREEN_HEAD);
+    screen_row(2, "host - 12:00:01 up 3d", SCREEN_BRIGHT);
+    screen_row(3, "   12 dave  sh", SCREEN_BRIGHT);
+    screen_row(4, "no label here", SCREEN_LABEL);
+    screen_finish();
+    ink_row_equals(0, "Mem  :x5K total, 1K: free", SCREEN_LABEL);
+    ink_row_equals(3, "   12 dave  sh", SCREEN_BRIGHT);
+    /* An unchanged frame sends nothing, colour included. */
+    reset_output();
+    screen_begin();
+    screen_row(0, "Mem  :x5K total, 1K: free", SCREEN_LABEL);
+    screen_row(1, "  PID USER", SCREEN_REVERSE | SCREEN_HEAD);
+    screen_row(2, "host - 12:00:01 up 3d", SCREEN_BRIGHT);
+    screen_row(3, "   12 dave  sh", SCREEN_BRIGHT);
+    screen_row(4, "no label here", SCREEN_LABEL);
+    screen_finish();
+    if (used) printf("sent: %s\n", output);
+    assert(used == 0);
+    for (frame = 0; frame < 300; frame++) {
+        reset_output();
+        screen_begin();
+        for (y = 0; y < 12; y++) {
+            seed = seed * 1103515245U + 12345U;
+            style[y] = styles[(seed >> 8) % 6];
+            n = (seed >> 12) % 5;
+            sprintf(expected[y], "%s%s%u", words[n],
+                (seed >> 16) & 1 ? ": " : " ", (seed >> 18) % 1000);
+            screen_row(y, expected[y], style[y]);
+        }
+        screen_finish();
+        for (y = 0; y < 12; y++)
+            ink_row_equals(y, expected[y], style[y] & ~SCREEN_REVERSE);
+    }
+    ink_resets = 0;
+    screen_stop();
+    assert(ink_resets == 1 && current_ink == -1 && !bold);
+    assert(ttyflags == ORIGINAL_FLAGS);
+    printf("colour tests passed: roles, bold labels, label boundaries, recolouring, "
+        "unchanged frames, 300 randomized frames and reset\n");
+    return 0;
+}
+#else
 int main(void)
 {
     setenv("TERM", "test", 1);
@@ -250,3 +358,4 @@ int main(void)
     puts("200 randomized frames, resize bounds, clipping and tty restoration");
     return 0;
 }
+#endif
