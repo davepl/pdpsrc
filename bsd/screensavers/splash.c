@@ -18,8 +18,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <signal.h>
+#if defined(pdp11) || defined(__pdp11__)
 #include <sgtty.h>
 #include <sys/ioctl.h>
+#else
+#include <termios.h>
+#include <unistd.h>
+#endif
 
 
 /* Constants */
@@ -42,7 +47,12 @@ void set_terminal_raw();
 void reset_terminal();
 
 /* Global variable to store original terminal settings */
+#if defined(pdp11) || defined(__pdp11__)
 struct sgttyb orig_tty;
+#else
+static struct termios orig_tty;
+static int tty_raw;
+#endif
 
 /* Cleanup function to reset terminal before exiting */
 void cleanup()
@@ -70,6 +80,7 @@ int sig;
 /* Set terminal to raw mode to capture key press */
 void set_terminal_raw()
 {
+#if defined(pdp11) || defined(__pdp11__)
     struct sgttyb new_tty;
 
     /* Get current terminal settings */
@@ -82,12 +93,29 @@ void set_terminal_raw()
 
     /* Apply new terminal settings */
     ioctl(1, TIOCSETP, &new_tty);
+#else
+    struct termios new_tty;
+
+    if (tcgetattr(STDIN_FILENO, &orig_tty) != 0)
+        return;
+    new_tty = orig_tty;
+    cfmakeraw(&new_tty);
+    new_tty.c_cc[VMIN] = 1;
+    new_tty.c_cc[VTIME] = 0;
+    if (tcsetattr(STDIN_FILENO, TCSANOW, &new_tty) == 0)
+        tty_raw = 1;
+#endif
 }
 
 /* Reset terminal to original settings */
 void reset_terminal()
 {
+#if defined(pdp11) || defined(__pdp11__)
     ioctl(1, TIOCSETP, &orig_tty);  /* Using file descriptor 1 for stdout */
+#else
+    if (tty_raw)
+        tcsetattr(STDIN_FILENO, TCSANOW, &orig_tty);
+#endif
 }
 
 /* Function to draw an 80x24 border around the screen */

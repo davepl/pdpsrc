@@ -33,8 +33,20 @@
 #include <arpa/inet.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
-#include <sys/errno.h>
 #include <sys/time.h>
+
+#if defined(pdp11) || defined(__pdp11__)
+#include <sys/errno.h>
+typedef union wait child_status_t;
+#define CHILD_EXIT_STATUS(status) ((status).w_retcode)
+#define CHILD_TERM_SIGNAL(status) ((status).w_termsig)
+#else
+#include <errno.h>
+#include <time.h>
+typedef int child_status_t;
+#define CHILD_EXIT_STATUS(status) WEXITSTATUS(status)
+#define CHILD_TERM_SIGNAL(status) WTERMSIG(status)
+#endif
 
 #include <netdb.h>
 #include <signal.h>
@@ -119,7 +131,7 @@ char *argv[];
 
     /* Log request time */
     {
-        long secs;
+        time_t secs;
         char *logtime;
 
         time(&secs);
@@ -209,7 +221,7 @@ char *argv[];
     if (strstr(path, "/cgi-bin/")) {
 
         int pid;
-        union wait status;
+        child_status_t status;
         
         /* CGI program must be executable and not setuid/setgid */
         if (!(st.st_mode & S_IEXEC) ||
@@ -235,10 +247,10 @@ char *argv[];
 
             if (WIFEXITED(status))
                 fprintf(htlog, "Exited with status %d\n",
-                        status.w_retcode);
+                        CHILD_EXIT_STATUS(status));
             else if (WIFSIGNALED(status))
                 fprintf(htlog, "Terminated with signal %d\n",
-                        status.w_termsig);
+                        CHILD_TERM_SIGNAL(status));
         }
 
     } else

@@ -12,6 +12,11 @@ INSTALLDIRS=${SUBDIRS} pdpfetch ksh
 all: FORCE
 	@machine=`uname -m`; os=`uname -s`; \
 	for dir in ${SUBDIRS}; do \
+		case "$$dir:$$os" in \
+		sudo:Linux) echo "===> sudo (BSD kernel interfaces; skipped on Linux)"; continue ;; \
+		sudo:NetBSD) echo "===> sudo (2.11BSD port requires ABI work on NetBSD; skipped)"; continue ;; \
+		smbd:NetBSD) echo "===> smbd (no verified NetBSD timestamp backend; skipped)"; continue ;; \
+		esac; \
 		case "$$dir:$$machine:$$os" in \
 		tmog:*:NetBSD|tmog:*:Linux|tmog:*:Darwin|tmog:pdp11:*|tmog:pdp-11:*) ;; \
 		tmog:*) echo "===> tmog (no backend for $$os; skipped)"; continue ;; \

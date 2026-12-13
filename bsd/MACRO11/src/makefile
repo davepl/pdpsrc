@@ -59,9 +59,9 @@ memtrace:
 	make CPPFLAGS="${CPPFLAGS} -DMEMTRACE" all
 
 macro11: ${MACRO11_OBJS}
-	case "`uname -s 2>/dev/null`" in \
-	Darwin) ${CC} ${LDFLAGS} -o macro11 ${MACRO11_OBJS} ${LIBM} ;; \
-	*) ${CC} -i ${LDFLAGS} -o macro11 ${MACRO11_OBJS} ${LIBM} ;; \
+	case "`uname -m 2>/dev/null`" in \
+	pdp11|pdp-11) ${CC} -i ${LDFLAGS} -o macro11 ${MACRO11_OBJS} ${LIBM} ;; \
+	*) ${CC} ${LDFLAGS} -o macro11 ${MACRO11_OBJS} ${LIBM} ;; \
 	esac
 
 macro11.ovl: ${MACRO11_OBJS}
@@ -72,9 +72,9 @@ macro11.ovl: ${MACRO11_OBJS}
 		-Y ${LIBM} -lovc
 
 obj2bsd: ${OBJ2BSD_OBJS} obj2bsd.o
-	case "`uname -s 2>/dev/null`" in \
-	Darwin) ${CC} ${LDFLAGS} -o obj2bsd obj2bsd.o obj2bsd_main.o ;; \
-	*) ${CC} -i ${LDFLAGS} -o obj2bsd obj2bsd.o obj2bsd_main.o ;; \
+	case "`uname -m 2>/dev/null`" in \
+	pdp11|pdp-11) ${CC} -i ${LDFLAGS} -o obj2bsd obj2bsd.o obj2bsd_main.o ;; \
+	*) ${CC} ${LDFLAGS} -o obj2bsd obj2bsd.o obj2bsd_main.o ;; \
 	esac
 
 dumpobj: ${DUMPOBJ_OBJS}

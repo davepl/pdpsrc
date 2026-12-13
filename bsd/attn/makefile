@@ -11,10 +11,10 @@ OBJS=attn.o
 LDFLAGS=
 
 all:
-	case "`uname -s 2>/dev/null`" in \
-	Darwin) echo "PDP-11 assembly build is intended for 2.11BSD."; \
-	        echo "Use 'make regen' on macOS to regenerate attn.s from ../sample sources." ;; \
-	*) ${MAKE} ${PROG} ;; \
+	case "`uname -m 2>/dev/null`" in \
+	pdp11|pdp-11) ${MAKE} ${PROG} ;; \
+	*) echo "PDP-11 assembly build is intended for 2.11BSD."; \
+	   echo "Use 'make regen' to regenerate attn.s on a modern host." ;; \
 	esac
 
 ${PROG}: ${OBJS}

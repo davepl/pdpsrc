@@ -37,6 +37,9 @@ ${PROGRAM}:	${OBJS}
 		extra="${PDP11_LDFLAGS}"; \
 	else \
 		libs="${LIBS}"; \
+		case "`uname -s 2>/dev/null`" in \
+		Linux|NetBSD) libs="$$libs -lcrypt" ;; \
+		esac; \
 		extra=""; \
 	fi; \
 	${CC} ${LDFLAGS} $$extra -o $@ ${OBJS} $$libs
