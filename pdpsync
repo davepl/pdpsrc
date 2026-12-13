@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 """Update the pdpsrc source trees on the PDP-11s from this working tree.
 
-    ./pdpsync                  update bsd/ on every PDP
+    ./pdpsync                  update bsd/ on the default PDPs
     ./pdpsync -n               show what would happen; change nothing
     ./pdpsync bsd/sudo         update only that part of the tree
     ./pdpsync -H mentec        update only that machine
     ./pdpsync -H pdp1144       update the existing PDP-11/44 home mount
+    ./pdpsync -H hercules      update the optional Hercules machine
+    ./pdpsync -H 192.168.1.36  use an IPv4 address directly, without DNS
     ./pdpsync --verify         also look for files changed or lost on the PDP
 
 The PDPs export their home directories over NFS and this Mac mounts them;
 the copy is plain file I/O through those mounts.  A machine that is not
 mounted is normally mounted first; one that does not answer is skipped.
 The PDP-11/44 reuses the /home/dave automount at ~/mnt/pdp1144/dave.
+An unlisted IPv4 address mounts /usr/dave at ~/mnt/<address> and must
+already have source/repos/pdpsrc below that export. For other layouts,
+use --to NAME=DIR with an existing mounted directory.
 
 What is sent is the working tree as it stands, committed or not: every
 file git tracks plus new files it does not ignore.  Ignored files, which
@@ -31,6 +36,7 @@ detected by content, not by time.
 
 import argparse
 import hashlib
+import ipaddress
 import os
 import socket
 import stat
@@ -44,17 +50,29 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 # What to send when no path is named.
 DEFAULT_PATHS = ["bsd"]
 
+
+def home_target(server, mount=None, *, optional=False):
+    """The usual PDP home export, with a separate mount per server."""
+    return dict(server=server, export="/usr/dave", mount="~/mnt/" + (mount or server),
+                subdir="source/repos/pdpsrc", optional=optional)
+
+
 # The machines.  "mount" is where this Mac mounts "server:export";
-# "subdir" is the pdpsrc directory below it.
+# "subdir" is the pdpsrc directory below it.  An "optional" machine is
+# left out of a plain ./pdpsync and updated only when -H names it.
 TARGETS = {
-    "minerva": dict(server="minerva", export="/usr/dave",
-                    mount="~/mnt/minerva", subdir="source/repos/pdpsrc"),
-    "mentec": dict(server="mentec", export="/usr/dave",
-                   mount="~/mnt/pdp", subdir="source/repos/pdpsrc"),
+    "minerva": home_target("minerva"),
+    "mentec": home_target("mentec", "pdp"),
     "pdp1144": dict(server="192.168.1.22", export="/home/dave",
                     mount="~/mnt/pdp1144/dave", subdir="source/repos/pdpsrc",
                     mounted_only=True),
+    "hercules": home_target("hercules.local", "hercules", optional=True),
 }
+
+
+def default_hosts():
+    """The machines a plain ./pdpsync updates: all but the optional ones."""
+    return sorted(n for n, t in TARGETS.items() if not t.get("optional"))
 
 # "soft" matters: a hard mount hangs for ever when the PDP is switched off.
 MOUNT_OPTIONS = "vers=3,tcp,soft,intr,nolocks"
@@ -431,9 +449,11 @@ def main():
                    "(default: %s)" % " ".join(DEFAULT_PATHS))
     p.add_argument("-n", "--dry-run", action="store_true",
                    help="show what would be done; change nothing")
-    p.add_argument("-H", "--host", action="append", metavar="NAME",
-                   help="update only this machine (%s); may be repeated"
-                   % ", ".join(sorted(TARGETS)))
+    p.add_argument("-H", "--host", action="append", metavar="NAME|IPv4",
+                   help="update a named machine (%s) or IPv4 address; may be repeated; "
+                   "optional machines (%s) are updated only when named"
+                   % (", ".join(sorted(TARGETS)),
+                      ", ".join(sorted(set(TARGETS) - set(default_hosts())))))
     p.add_argument("--to", action="append", metavar="NAME=DIR", default=[],
                    help="update a pdpsrc directory given by path instead")
     p.add_argument("--verify", action="store_true",
@@ -452,10 +472,24 @@ def main():
             p.error("--to takes NAME=DIR")
         targets[name] = dict(dest=d)
         extra.append(name)
-    names = opts.host or extra or sorted(TARGETS)
-    for name in names:
-        if name not in targets:
-            p.error("unknown machine %s (known: %s)" % (name, ", ".join(sorted(targets))))
+
+    def host_name(name):
+        if name in targets:             # includes explicit --to overrides
+            return name
+        try:
+            addr = str(ipaddress.IPv4Address(name))
+        except ValueError:
+            p.error("unknown machine %s (use %s or an IPv4 address)" %
+                    (name, ", ".join(sorted(TARGETS))))
+        # Keep a configured address's mount rules, notably the 11/44's.
+        for alias, target in targets.items():
+            if target.get("server") == addr:
+                return alias
+        targets[addr] = home_target(addr)
+        return addr
+
+    # Do not launch concurrent writers for repeated -H arguments.
+    names = dict.fromkeys(host_name(n) for n in (opts.host or extra or default_hosts()))
 
     # Paths given on the command line are relative to where it was typed.
     cwd = os.path.realpath(os.getcwd())

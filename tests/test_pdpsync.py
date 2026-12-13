@@ -278,5 +278,58 @@ with patch.dict(os.environ, {"HOME": home}), \
         check(False, "must not sync into the local mount directory")
     mount_cmd.assert_not_called()
 
+# hercules is optional: a plain run leaves it out, -H hercules mounts its
+# home export like the other machines.
+check(sync["default_hosts"]() == ["mentec", "minerva", "pdp1144"],
+      "a plain run updates every machine but hercules")
+herc = sync["TARGETS"]["hercules"]
+mount_h = os.path.join(home, "mnt", "hercules")
+dest_h = os.path.join(mount_h, "source", "repos", "pdpsrc")
+os.makedirs(dest_h)
+with patch.dict(os.environ, {"HOME": home}), \
+     patch("socket.create_connection") as connect, \
+     patch("os.path.ismount", return_value=False), \
+     patch("subprocess.run") as mount_cmd:
+    mount_cmd.return_value.returncode = 0
+    check(sync["prepare"]("hercules", herc) == dest_h, "uses the hercules mount")
+    connect.assert_called_once_with(("hercules.local", 2049), timeout=3)
+    check(mount_cmd.call_args[0][0][-2:] == ["hercules.local:/usr/dave", mount_h],
+          "mounts hercules.local:/usr/dave", str(mount_cmd.call_args))
+
+# Drive the real CLI with a temporary HOME and a simulated NFS mount.
+ip = "192.0.2.36"
+mount_ip = os.path.join(home, "mnt", ip)
+dest_ip = os.path.join(mount_ip, "source", "repos", "pdpsrc")
+os.makedirs(dest_ip)
+real_run = subprocess.run
+mounts = []
+
+
+def simulate_mount(cmd, **kwargs):
+    if cmd[0] == "git":
+        return real_run(cmd, **kwargs)
+    mounts.append(cmd)
+    return subprocess.CompletedProcess(cmd, 0)
+
+
+with patch.dict(os.environ, {"HOME": home}), \
+     patch("socket.create_connection") as connect, \
+     patch("os.path.ismount", return_value=False), \
+     patch("subprocess.run", side_effect=simulate_mount), \
+     patch.object(sys, "argv", [SCRIPT, "-n", "-H", ip, "--host", ip, "bsd/lib"]):
+    try:
+        runpy.run_path(os.path.join(repo, "pdpsync"), run_name="__main__")
+    except SystemExit as e:
+        check(e.code == 0, "an unlisted address works without a host entry")
+    connect.assert_called_once_with((ip, 2049), timeout=3)
+    check(len(mounts) == 1 and mounts[0][-2:] == [ip + ":/usr/dave", mount_ip],
+          "repeated IP mounts the correct home just once", str(mounts))
+    check(tree(dest_ip) == {}, "address dry run leaves the destination untouched")
+
+for bad in ("192.0.2.999", "192.0.2", "../host", "herculse"):
+    rc, out = run("-H", bad, "-n")
+    check(rc == 2 and "unknown machine" in out, "rejects " + bad, out)
+rc, out = run("--to", ip + "=" + pdp, "-H", ip, "-n")
+check(rc == 0 and ip + ":" in out, "--to overrides the IP mount", out)
 shutil.rmtree(tmp)
 print("%d checks passed" % checks)
