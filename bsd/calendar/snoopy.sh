@@ -119,7 +119,7 @@ echo '            =========**********       XXXXXXXXXXXXXXXXXXXXXX'
 echo ''
 echo ''
 echo ''
-echo '                          CURSE  YOU  RED  BARON  ! !'
+echo '                          HAVE  A  GREAT  DAY   ! ! !'
 # new page - an old echo prints \f as it stands, so tr makes the form feed
 echo '' | tr '\012' '\014'
 echo ''
