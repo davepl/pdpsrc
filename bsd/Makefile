@@ -2,7 +2,7 @@ MAKE=make
 BINDIR=/usr/bin
 DESTDIR=
 INSTALL=install
-# Build the native 2.11BSD tree, or its portable programs on macOS.
+# Build the native 2.11BSD tree, or the programs supported by this host.
 # Keep this compatible with the system make and /bin/sh on the PDP-11.
 # Recurse sequentially: the PDP has limited memory and swap space.
 SUBDIRS=29bsd MACRO11 asmsieve attn basic bsdbasic bugs dry httpd links \
@@ -10,11 +10,13 @@ SUBDIRS=29bsd MACRO11 asmsieve attn basic bsdbasic bugs dry httpd links \
 INSTALLDIRS=${SUBDIRS} pdpfetch ksh
 
 all: FORCE
-	@machine=`uname -m`; \
+	@machine=`uname -m`; os=`uname -s`; \
 	for dir in ${SUBDIRS}; do \
-		case "$$dir:$$machine" in \
-		asmsieve:pdp11|asmsieve:pdp-11|tmog:pdp11|tmog:pdp-11|seektest:pdp11|seektest:pdp-11|vmsieve:pdp11|vmsieve:pdp-11) ;; \
-		asmsieve:*|tmog:*|seektest:*|vmsieve:*) echo "===> $$dir (PDP-11 only; skipped)"; continue ;; \
+		case "$$dir:$$machine:$$os" in \
+		tmog:*:NetBSD|tmog:*:Linux|tmog:pdp11:*|tmog:pdp-11:*) ;; \
+		tmog:*) echo "===> tmog (no backend for $$os; skipped)"; continue ;; \
+		asmsieve:pdp11:*|asmsieve:pdp-11:*|seektest:pdp11:*|seektest:pdp-11:*|vmsieve:pdp11:*|vmsieve:pdp-11:*) ;; \
+		asmsieve:*|seektest:*|vmsieve:*) echo "===> $$dir (PDP-11 only; skipped)"; continue ;; \
 		esac; \
 		echo "===> $$dir (all)"; \
 		(cd $$dir && ${MAKE} all) || exit 1; \

@@ -1,8 +1,9 @@
-# Native 2.11BSD/PDP-11 build; separate instruction and data spaces.
+# 2.11BSD/PDP-11, NetBSD and Linux. Use shell dispatch, not GNU/BSD make
+# extensions: the native PDP-11 make must still be able to read this file.
 CC=cc
 CFLAGS=-O
-LDFLAGS=-i
-LIBS=-ltermcap
+LDFLAGS=
+LIBS=
 BINDIR=/usr/bin
 DESTDIR=
 INSTALL=install
@@ -13,30 +14,39 @@ all: tmog
 
 tmog: tmog.o screen.o
 	rm -f tmog
-	$(CC) $(LDFLAGS) -o tmog tmog.o screen.o $(LIBS)
+	@set -e; case "`uname -s`" in \
+	NetBSD) flags=; libs=-lterminfo ;; \
+	Linux) flags=; libs=-lncurses ;; \
+	*) flags=-i; libs=-ltermcap ;; esac; \
+	$(CC) $(LDFLAGS) $$flags -o tmog tmog.o screen.o $$libs $(LIBS)
 	cp tmog tmog.debug
 	strip tmog
 
-tmog.o: tmog.c screen.h format.h row.h ../pdp11_unistd.h
-	$(CC) $(CFLAGS) -c tmog.c
+tmog.o: Makefile tmog.c screen.h format.h row.h host.inc ../pdp11_unistd.h
+	@set -e; case "`uname -s`" in \
+	NetBSD|Linux) flags="-DTMOG_MODERN -std=gnu99" ;; *) flags= ;; esac; \
+	$(CC) $(CFLAGS) $$flags -c tmog.c
 
-screen.o: screen.c screen.h
-	$(CC) $(CFLAGS) -c screen.c
+screen.o: Makefile screen.c screen.h
+	@set -e; case "`uname -s`" in \
+	NetBSD|Linux) flags="-DTMOG_MODERN -std=gnu99" ;; *) flags= ;; esac; \
+	$(CC) $(CFLAGS) $$flags -c screen.c
 
-# Run these targets as root. Use only group read access to kernel memory.
+# Only 2.11BSD needs group read access to kernel memory.
 install: FORCE
 	@/bin/sh -c 'if test -f tmog; then \
 		test -d "${DESTDIR}${BINDIR}" || mkdir -p "${DESTDIR}${BINDIR}" || exit 1; \
-		$(INSTALL) -c -o root -g kmem -m 2755 tmog "${DESTDIR}${BINDIR}/tmog" || exit 1; \
+		case "`uname -s`" in NetBSD|Linux) mode="-m 0755";; \
+		*) mode="-o root -g kmem -m 2755";; esac; \
+		$(INSTALL) -c $$mode tmog "${DESTDIR}${BINDIR}/tmog" || exit 1; \
 	else echo "tmog not built; skipped"; fi'
 
 FORCE:
 
 # For developers who run ./tmog in the source directory; repeat after rebuilds.
 install-local: tmog
-	chown root tmog
-	chgrp kmem tmog
-	chmod 2755 tmog
+	@case "`uname -s`" in NetBSD|Linux) chmod 755 tmog ;; \
+	*) chown root tmog && chgrp kmem tmog && chmod 2755 tmog ;; esac
 
 clean:
 	rm -f tmog.o screen.o tmog tmog.debug

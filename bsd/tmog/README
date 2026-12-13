@@ -1,5 +1,5 @@
-tmog for 2.11BSD UNIX / PDP-11
-==============================
+tmog for 2.11BSD / PDP-11, NetBSD and Linux
+=========================================
 
 tmog is a process monitor in the manner of top. It has a name of its own
 so that it can be installed beside the system's /usr/ucb/top, and neither
@@ -7,6 +7,19 @@ program hides the other on a search path.
 
 Build and run
 -------------
+NetBSD and Linux: from bsd/tmog, run make, then ./tmog in an interactive
+terminal. No root access, kmem group, or extra permissions are needed.
+NetBSD uses base-system terminfo; Linux needs the ncurses development package
+(e.g. libncurses-dev on Debian/Ubuntu). Use plain, serial make on low-memory
+systems. Try ./tmog -s 2 for a lighter refresh cadence; q quits.
+
+Modern builds use NetBSD sysctl or Linux /proc for live data, not the PDP-11
+kernel structures. VSZ and RSS replace PDP-11 TEXT and DATA. Split I/D and
+overlays are PDP-11-only, as is the FD column in this monitor. NetBSD shows
+UVM-managed RAM, not the full amount installed; Linux's free figure uses
+MemAvailable when the kernel supplies it. Command arguments are shown only
+when the OS allows them, and c toggles their display.
+
 On the PDP, enter the bsd/tmog directory of your checkout and run:
 
     make

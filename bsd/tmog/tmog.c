@@ -1,5 +1,5 @@
 /*
- * tmog -- a process monitor for 2.11BSD on the PDP-11.
+ * tmog -- a process monitor for 2.11BSD, NetBSD and Linux.
  *
  * It is a top under a name of its own, so that it can be installed
  * beside the system's /usr/ucb/top.
@@ -11,6 +11,24 @@
  * summary lines, columns and spellings, fitted to the terminal's width.
  * COMMAND then adds each program's arguments, which the web page omits.
  */
+#ifdef TMOG_MODERN
+#include <sys/types.h>
+#include <sys/time.h>
+#include <sys/select.h>
+#include <sys/stat.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <errno.h>
+#include <limits.h>
+#include <pwd.h>
+#include <unistd.h>
+#include <utmpx.h>
+#include <time.h>
+#define DISPLAY_CPUSTATES 4
+#else
+#define DISPLAY_CPUSTATES CPUSTATES
 /* tmog never calls sleep(), yet must not trip over it. ../pdp11_unistd.h
  * declares the C library's. On some installed systems a header read
  * before that has already declared a sleep() with another return type and
@@ -41,6 +59,7 @@
 #include <utmp.h>
 #include <nlist.h>
 #include <sgtty.h>
+#endif
 #include "screen.h"
 #include "format.h"
 #include "row.h"
@@ -62,6 +81,7 @@
  * A slot can be reused. PID plus start time prevents charging the new
  * process for CPU time accumulated by its previous occupant.
  * struct row itself is in row.h, with the code that formats it. */
+#ifndef TMOG_MODERN
 struct history {
     short pid;
     char valid;
@@ -69,27 +89,32 @@ struct history {
     long inblock, oublock;
 };
 
-struct username {
-    short uid;
-    char valid, name[9];
-};
-
 struct nlist symbols[] = {
     { "_proc" }, { "_nproc" }, { "_hz" }, { "_cp_time" }, { "" }
 };
 
 static struct proc *procs;
-static struct row *rows;
-/* qsort moves two-byte indices, not the much larger process records. */
-static unsigned short *row_index;
 static struct history *history;
-static struct username names[NCACHE];
 static struct user userbuf;
 static struct mapent *coremap, *swapmap;
 static size_t corebytes, swapbytes;
 static int kmem = -1, mem = -1, swapfd = -1;
 static unsigned int nproc;
+static unsigned long cpu_old[CPUSTATES];
+typedef unsigned short row_id;
+#else
+typedef unsigned int row_id;
+#endif
+
+struct username {
+    row_uid uid;
+    char valid, name[9];
+};
+static struct username names[NCACHE];
+static struct row *rows;
+static row_id *row_index;
 static unsigned int row_capacity;
+static int user_count();
 static int hz, count, running, sleeping, stopped, zombies;
 static int order = 9, showidle = 1, limit = 0;
 static volatile int want_quit, want_resize;
@@ -97,14 +122,17 @@ static int help_on, view;
 static int show_arguments = 1;
 static int name_next;
 static long delay_us = 1000000L;
-static unsigned long cpu_old[CPUSTATES];
-static unsigned int cpu[CPUSTATES];
+static unsigned int cpu[DISPLAY_CPUSTATES];
 /* The first screen has totals but no elapsed interval to compare yet.
  * interval_ticks is the clock time the current rates were measured over. */
 static int interval_valid;
 static long interval_ticks;
 static time_t clock_now;
+#ifdef TMOG_MODERN
+static uint64_t totalmem, free_memory, totalswap, freeswap;
+#else
 static unsigned long totalmem, free_memory, totalswap, freeswap;
+#endif
 static struct timeval boottime;
 static char hostname[64];
 static char error_text[160];
@@ -113,9 +141,10 @@ static char status_text[160];
 /* Native cc reserves dedicated local registers only for explicit register
  * declarations. Its three word registers suit frequently reused loop indices
  * and pointers; using them avoids repeated stack accesses in these paths. */
-static int readat(), sample(), compare(), keywait();
+static int sample(), compare(), keywait();
 static void draw(), putrow(), usage();
 
+#ifndef TMOG_MODERN
 /* Kernel memory and swap are seekable files on 2.11BSD. Requiring the
  * whole read prevents a partial structure from being mistaken for data. */
 static int
@@ -295,15 +324,20 @@ setup()
     return 1;
 }
 
+#endif
+
 /* Most rows share a handful of users. Cache their names so screen refresh
  * does not reopen the password database for every displayed process. */
 static char *
 username(uid)
-short uid;
+row_uid uid;
 {
     register int i;
     struct passwd *pw;
     struct username *entry;
+#ifdef TMOG_MODERN
+    if (uid == (row_uid)-1) return "?";
+#endif
     for (i = 0; i < NCACHE; i++)
         if (names[i].valid && names[i].uid == uid)
             return names[i].name;
@@ -317,11 +351,21 @@ short uid;
         entry->name[8] = 0;
         if (strlen(pw->pw_name) > 8)
             entry->name[7] = '+';
-    } else
+    } else {
+#ifdef TMOG_MODERN
+        char number[24];
+        snprintf(number, sizeof(number), "%lu", (unsigned long)uid);
+        memcpy(entry->name, number, strlen(number) < 8 ? strlen(number) + 1 : 8);
+        entry->name[8] = 0;
+        if (strlen(number) > 8) entry->name[7] = '+';
+#else
         sprintf(entry->name, "%u", (unsigned int)uid);
+#endif
+    }
     return entry->name;
 }
 
+#ifndef TMOG_MODERN
 /* What a row shows when it has no user area to report from. */
 static void
 no_user_area(r)
@@ -591,6 +635,11 @@ int room;
     return text;
 }
 
+#else
+/* Only the data collection differs; controls and rendering are shared. */
+#include "host.inc"
+#endif
+
 /* Subtracting two 32-bit counters and returning a 16-bit int can overflow
  * or truncate to zero. Comparisons must return only -1, 0, or 1. */
 static int
@@ -602,7 +651,7 @@ long a, b;
 
 static int
 compare(ai, bi)
-unsigned short *ai, *bi;
+row_id *ai, *bi;
 {
     register struct row *a, *b;
     int n;
@@ -611,12 +660,16 @@ unsigned short *ai, *bi;
     n = 0;
     switch (order) {
     case 0: n = cmp_long((long)a->pid, (long)b->pid); break;
-    case 1: n = cmp_long((long)a->uid, (long)b->uid); break;
+    case 1: n = a->uid < b->uid ? -1 : a->uid > b->uid; break;
     case 2: n = b->pri - a->pri; break;
     case 3: n = a->nice - b->nice; break;
     case 4: n = cmp_long((long)b->text, (long)a->text); break;
     case 5: n = cmp_long((long)b->data, (long)a->data); break;
+#if defined(TMOG_MODERN) && defined(__linux__)
+    case 6: n = cmp_long((long)a->ppid, (long)b->ppid); break;
+#else
     case 6: n = cmp_long((long)b->stack, (long)a->stack); break;
+#endif
     case 7: n = a->state - b->state; break;
     case 9:
         /* Both are -1..1000, so the difference fits a 16-bit int. */
@@ -630,6 +683,7 @@ unsigned short *ai, *bi;
     return n;
 }
 
+#ifndef TMOG_MODERN
 static int
 user_count()
 {
@@ -651,6 +705,8 @@ user_count()
     return n;
 }
 
+#endif
+
 static void
 putrow(y, text, reverse)
 int y, reverse;
@@ -659,6 +715,7 @@ char *text;
     screen_row(y, text, reverse);
 }
 
+#ifndef TMOG_MODERN
 /* Load averages in hundredths, by the integer arithmetic webtop uses.
  * The kernel keeps them as scaled integers; no floating point is needed. */
 static int
@@ -675,6 +732,8 @@ long *loads;
         loads[i] = (long)average.ldavg[i] * 100L / average.fscale;
     return 1;
 }
+
+#endif
 
 /* The first two lines: host, clock, uptime and users, then the load
  * averages and the length of the sampled interval. Cache only their
@@ -750,10 +809,21 @@ char **second;
 
 #define NLEGEND 4
 static char *legend[NLEGEND] = {
+#ifdef TMOG_MODERN
+    "VSZ/RSS: virtual/resident KiB (m=MiB,g=GiB); TIME: seconds (h=hours); CPU%: interval",
+#ifdef __NetBSD__
+    "STK: stack KiB; R/s,W/s: block operations/sec; Mem: UVM-managed RAM",
+#else
+    "Mem free: RAM available to applications, including reclaimable cache",
+#endif
+    "TTY: controlling terminal; -=not measured/not applicable; ?=unavailable",
+    "AGE: elapsed; CPU% is relative to one CPU"
+#else
     "Memory: KiB; M: C=core, S=swapped; TIME: seconds (h=hours); CPU%: interval",
     "TTY: tty prefix omitted, cons=console; -=none/no sample; ?=unavailable",
     "AGE: elapsed (?=inconsistent clock); FD: open descriptors; R/s,W/s: block operations/sec (k=1000)",
     "I/D: Y=separate instruction/data spaces, N=combined; OVL: current overlay (-=none)"
+#endif
 };
 
 /* webtop's legend, from row y down. A line too long for this screen is
@@ -793,7 +863,13 @@ int y, emit;
 
 /* What each -o number sorts by, for the line that counts hidden rows. */
 static char *order_name[] = {
+#if defined(TMOG_MODERN) && defined(__linux__)
+    "PID", "UID", "PR", "NI", "VSZ", "RSS", "PPID", "S", "TIME",
+#elif defined(TMOG_MODERN)
+    "PID", "UID", "PR", "NI", "VSZ", "RSS", "STK", "S", "TIME",
+#else
     "PID", "UID", "PR", "NI", "TEXT", "DATA", "STK", "S", "TIME",
+#endif
     "CPU%, then TIME", "COMMAND"
 };
 
@@ -804,7 +880,9 @@ draw()
     struct interval when;
     register int i;
     int y, bottom, eligible, want;
+#ifndef TMOG_MODERN
     unsigned long total, unused;
+#endif
     register struct row *r;
 
     first = header_text(&second);
@@ -826,6 +904,11 @@ draw()
             cpu[2] / 10, cpu[2] % 10, cpu[3] / 10, cpu[3] % 10);
     else strcpy(line, "Cpu  : waiting for interval sample");
     putrow(3, line, 0);
+#ifdef TMOG_MODERN
+    host_mem_line(line, sizeof(line), "Mem ", totalmem, free_memory);
+    putrow(4, line, 0);
+    host_mem_line(line, sizeof(line), "Swap", totalswap, freeswap);
+#else
     /* Whole KiB, as on the web page. Convert before subtracting so that
      * total, free and used always add up on the screen. */
     total = totalmem >> 10;
@@ -839,13 +922,23 @@ draw()
     sprintf(line, "Swap : %5luK total, %5luK free, %5luK used (%lu%%)",
         total, unused, total - unused,
         total ? (total - unused) * 100L / total : 0L);
+#endif
     putrow(5, line, 0);
     if (help_on) {
         putrow(6, "Keys: q quit  SPACE refresh  ^L redraw  I hide/show idle", 1);
         putrow(8, "s change refresh delay (seconds)   o choose sort column", 0);
+#ifdef TMOG_MODERN
+        putrow(9, "P CPU% then TIME   T total CPU time   N PID   M RSS", 0);
+#ifdef __linux__
+        putrow(12, "Order: 0 PID  1 UID  2 PR  3 NI  4 VSZ  5 RSS  6 PPID", 0);
+#else
+        putrow(12, "Order: 0 PID  1 UID  2 PR  3 NI  4 VSZ  5 RSS  6 STK", 0);
+#endif
+#else
         putrow(9, "P CPU% then TIME   T total CPU time   N PID   M data size", 0);
-        putrow(10, "v other columns when too narrow for all   c hide/show arguments", 0);
         putrow(12, "Order: 0 PID  1 UID  2 PR  3 NI  4 TEXT  5 DATA  6 STK", 0);
+#endif
+        putrow(10, "v other columns when too narrow for all   c hide/show arguments", 0);
         putrow(13, "       7 S  8 TIME  9 CPU%  10 COMMAND", 0);
         y = 15 + legend_rows(15, 1);
         putrow(y + 1, "h or ? closes help. Terminal size changes are automatic.", 0);
@@ -1109,8 +1202,10 @@ char **argv;
     }
     screen_stop();
     if (result) fprintf(stderr, "tmog: %s\n", error_text);
+#ifndef TMOG_MODERN
     close(kmem);
     close(mem);
     if (swapfd >= 0) close(swapfd);
+#endif
     return result;
 }

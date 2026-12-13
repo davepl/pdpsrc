@@ -5,7 +5,14 @@
  */
 #include <sys/types.h>
 #include <sys/ioctl.h>
+#ifdef TMOG_MODERN
+#include <termios.h>
+#include <termcap.h>
+typedef struct termios tty_settings;
+#else
 #include <sgtty.h>
+typedef struct sgttyb tty_settings;
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,10 +27,12 @@
 
 /* libtermcap uses these historical globals for cursor compensation and
  * padding. tputs honors terminal delays; plain fputs would print them. */
+#ifndef TMOG_MODERN
 char PC, *BC, *UP;
 short ospeed;
 char *tgetstr(), *tgoto();
 int tgetent(), tgetnum(), tputs();
+#endif
 
 int screen_rows, screen_cols;
 char *screen_error;
@@ -39,7 +48,7 @@ static char valid[MAXROWS], seen[MAXROWS], reverse_row[MAXROWS];
 static unsigned char row_length[MAXROWS];
 static int term_rows, term_cols, tty_saved, active;
 static int output_pending;
-static struct sgttyb savedtty;
+static tty_settings savedtty;
 
 static int
 outc(c)
@@ -67,7 +76,14 @@ int y, x;
 static int
 capabilities()
 {
-    char entry[1024], area[1024], *raw[12], *p, *term;
+#ifdef TMOG_MODERN
+    static const char *codes[] = { "cm", "cl", "ce", "so", "se", "ti",
+        "te", "ks", "ke", "bc", "up", "pc" };
+    char *entry = NULL;
+#else
+    char entry[1024], area[1024];
+#endif
+    char *raw[12], *p, *term;
     char **dest[12];
     int i, bytes;
 
@@ -81,6 +97,12 @@ capabilities()
     /* termcap describes terminal-specific escapes; do not assume ANSI.
      * Its input buffer and decoded strings are temporary stack storage.
      * Keep only the decoded bytes we need once initialization returns. */
+#ifdef TMOG_MODERN
+    for (i = 0; i < 12; i++) raw[i] = tgetstr(codes[i], NULL);
+    dest[0] = &cm; dest[1] = &cl; dest[2] = &ce; dest[3] = &so;
+    dest[4] = &se; dest[5] = &ti; dest[6] = &te; dest[7] = &ks;
+    dest[8] = &ke; dest[9] = &BC; dest[10] = &UP;
+#else
     p = area;
     raw[0] = tgetstr("cm", &p); dest[0] = &cm;
     raw[1] = tgetstr("cl", &p); dest[1] = &cl;
@@ -94,20 +116,37 @@ capabilities()
     raw[9] = tgetstr("bc", &p); dest[9] = &BC;
     raw[10] = tgetstr("up", &p); dest[10] = &UP;
     raw[11] = tgetstr("pc", &p);
+#endif
     if (!raw[0] || !*raw[0] || !raw[1] || !*raw[1] ||
         !raw[2] || !*raw[2]) {
         screen_error = "terminal needs cursor addressing and clear capabilities";
         return 0;
     }
+#ifdef TMOG_MODERN
+    bytes = 0;
+    for (i = 0; i < 11; i++) if (raw[i]) bytes += strlen(raw[i]) + 1;
+#else
     bytes = p - area;
+#endif
     cap_store = (char *)malloc(bytes);
     if (!cap_store) {
         screen_error = "not enough data space for terminal capabilities";
         return 0;
     }
+#ifdef TMOG_MODERN
+    p = cap_store;
+    for (i = 0; i < 11; i++) {
+        *dest[i] = raw[i] ? p : NULL;
+        if (raw[i]) {
+            strcpy(p, raw[i]);
+            p += strlen(p) + 1;
+        }
+    }
+#else
     memcpy(cap_store, area, bytes);
     for (i = 0; i < 11; i++)
         *dest[i] = raw[i] ? cap_store + (raw[i] - area) : NULL;
+#endif
     PC = raw[11] ? *raw[11] : 0;
     /* A magic-cookie standout mode consumes screen columns. */
     if (!so || !se || tgetnum("sg") > 0) so = se = NULL;
@@ -117,7 +156,7 @@ capabilities()
 int
 screen_start()
 {
-    struct sgttyb tty;
+    tty_settings tty;
     struct winsize ws;
     int width, height;
 
@@ -129,13 +168,19 @@ screen_start()
     /* Save once, before our first mode change.  A resize must not replace
      * the saved login-shell settings with our own no-echo settings. */
     if (!tty_saved) {
+#ifdef TMOG_MODERN
+        if (tcgetattr(0, &savedtty) < 0) {
+#else
         if (gtty(0, &savedtty) < 0) {
+#endif
             screen_error = "cannot read terminal settings";
             return 0;
         }
         tty_saved = 1;
     }
+#ifndef TMOG_MODERN
     ospeed = savedtty.sg_ospeed;
+#endif
     width = term_cols > 0 ? term_cols : 80;
     height = term_rows > 0 ? term_rows : 24;
     if (ioctl(0, TIOCGWINSZ, &ws) >= 0) {
@@ -169,9 +214,16 @@ screen_start()
     tty = savedtty;
     /* CBREAK delivers keys immediately while retaining interrupt signals.
      * TIOCSETN changes flags without discarding an already typed key. */
+#ifdef TMOG_MODERN
+    tty.c_lflag &= ~(ICANON | ECHO | ECHONL);
+    tty.c_cc[VMIN] = 1;
+    tty.c_cc[VTIME] = 0;
+    if (tcsetattr(0, TCSANOW, &tty) < 0) {
+#else
     tty.sg_flags &= ~(ECHO | CRMOD | RAW);
     tty.sg_flags |= CBREAK;
     if (ioctl(0, TIOCSETN, &tty) < 0) {
+#endif
         screen_error = "cannot set terminal input mode";
         return 0;
     }
@@ -286,5 +338,9 @@ screen_stop()
     }
     /* Also restore after a partially failed startup.  Terminal settings
      * belong to the caller and must survive every normal error path. */
+#ifdef TMOG_MODERN
+    if (tty_saved) tcsetattr(0, TCSANOW, &savedtty);
+#else
     if (tty_saved) ioctl(0, TIOCSETN, &savedtty);
+#endif
 }

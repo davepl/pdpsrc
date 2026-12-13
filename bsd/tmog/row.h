@@ -18,6 +18,21 @@
 /* One occupied process slot. Sizes are 64-byte clicks and times are clock
  * ticks. valid means the user area was read and belongs to this process.
  * A zombie has no user area: it keeps only its exit accounting in ticks. */
+#ifdef TMOG_MODERN
+#include <stdint.h>
+typedef uid_t row_uid;
+struct row {
+    int pid, ppid, pri, nice;
+    row_uid uid;
+    short cpu, fds, sep, overlay;
+    long text, data, stack;     /* virtual, resident, stack KiB; -1 unknown */
+    uint64_t identity;
+    char state, valid, tty_name[5];
+    long ticks, delta, start, reads, writes;
+    char command[COMMAND_BYTES];
+};
+#else
+typedef short row_uid;
 struct row {
     short pid, ppid, uid, pri, nice;
     short cpu;                  /* tenths of a percent; -1 without an interval */
@@ -32,6 +47,8 @@ struct row {
     unsigned short saddr;       /* where the stack is, in core or on swap */
     char command[COMMAND_BYTES];
 };
+
+#endif
 
 /* What a row needs besides its own process. */
 struct interval {
@@ -68,9 +85,15 @@ struct column {
 };
 
 static struct column columns[NCOLUMN] = {
+#ifdef TMOG_MODERN
+    { "PID", 7, 0 }, { "PPID", 7, 0 }, { "USER", -8, 8 },
+    { "PR", 3, 0 }, { "NI", 3, 0 },
+    { "VSZ", 7, 0 }, { "RSS", 7, 0 }, { "STK", 7, 0 },
+#else
     { "PID", 5, 0 }, { "PPID", 5, 0 }, { "USER", -8, 8 },
     { "PR", 3, 0 }, { "NI", 3, 0 },
     { "TEXT", 4, 0 }, { "DATA", 4, 0 }, { "STK", 4, 0 },
+#endif
     { "S", 1, 0 }, { "M", 1, 0 },
     { "CPU%", 5, 0 }, { "TIME", 9, 0 }, { "AGE", 8, 0 },
     { "TTY", -4, 4 }, { "FD", 3, 0 },
@@ -93,6 +116,9 @@ static char prefer[2][NCOLUMN] = {
 static char shown[NCOLUMN];
 static int command_width;
 
+static char *username();
+
+#ifndef TMOG_MODERN
 /* Terminal names by device number. The includer fills these from /dev,
  * and supplies username(), which consults the password file. */
 #define NTTY 64
@@ -102,7 +128,7 @@ struct ttyname {
 };
 static struct ttyname ttys[NTTY];
 static int ntty;
-static char *username();
+#endif
 
 /* Choose the columns for a line of the given width. Taking them strictly
  * in order keeps each width's set predictable; COMMAND gets the rest. */
@@ -117,6 +143,14 @@ int width, view;
     used = 0;
     for (i = 0; i < NCOLUMN; i++) {
         c = prefer[view][i];
+#ifdef TMOG_MODERN
+        if (c == C_FD || c == C_SEP || c == C_OVL || c == C_MEM)
+            continue;
+#ifdef __linux__
+        if (c == C_STK || c == C_READ || c == C_WRITE)
+            continue;
+#endif
+#endif
         need = columns[c].width;
         if (need < 0) need = -need;
         need++;
@@ -167,6 +201,7 @@ long value, mult, span;
     return whole * mult + rest * mult / span;
 }
 
+#ifndef TMOG_MODERN
 /* The TTY column's name for a file in /dev: the console is cons and ttyp0
  * is p0, in at most four characters. A name that will not fit is unknown. */
 static void
@@ -197,6 +232,22 @@ register struct row *r;
         if (ttys[i].dev == r->tty) return ttys[i].name;
     return "?";
 }
+
+#else
+static void
+memory_cell(struct output_line *out, long kib)
+{
+    if (kib < 0) line_character(out, '-');
+    else if (kib < 10000000L) line_long(out, kib, 0);
+    else if (kib / 1024 < 1000000L) {
+        line_long(out, kib / 1024, 0);
+        line_character(out, 'm');
+    } else {
+        line_long(out, kib / (1024L * 1024L), 0);
+        line_character(out, 'g');
+    }
+}
+#endif
 
 /* Seconds since a process started: -1 if it records no start, -2 if that
  * start is after now or before boot, as when the clock has been changed. */
@@ -311,6 +362,7 @@ long rate;
     } else line_text(out, ">999k", 0, 0);
 }
 
+#ifndef TMOG_MODERN
 /* How much of the top of a stack is searched for arguments: what ps(1)
  * examines. A program started with more environment and arguments than
  * this shows its name alone, here as there. */
@@ -439,6 +491,8 @@ int size;
     return used;
 }
 
+#endif
+
 /* The room COMMAND has for arguments after this row's name and a space.
  * Zero or less means there is none, so they need not be read at all. */
 static int
@@ -486,16 +540,22 @@ char *arguments;
             if (r->nice < -99) text = "?";
             else line_number(&cell, r->nice, 0);
             break;
+#ifdef TMOG_MODERN
+        case C_TEXT: memory_cell(&cell, r->text); break;
+        case C_DATA: memory_cell(&cell, r->data); break;
+        case C_STK: memory_cell(&cell, r->stack); break;
+#else
         case C_TEXT:
             if (r->valid) line_number(&cell, (int)(r->text >> 4), 0);
             else text = "-";
             break;
         case C_DATA: line_number(&cell, (int)(r->data >> 4), 0); break;
         case C_STK: line_number(&cell, (int)(r->stack >> 4), 0); break;
-        case C_STATE: line_character(&cell, r->state); break;
         case C_MEM:
             line_character(&cell, zombie ? '-' : r->swapped ? 'S' : 'C');
             break;
+#endif
+        case C_STATE: line_character(&cell, r->state); break;
         case C_CPU:
             if (r->cpu < 0) text = "-";
             else tenths_cell(&cell, r->cpu);
@@ -510,7 +570,11 @@ char *arguments;
                     process_age(when->now, r->start, when->boot));
             else text = "-";
             break;
+#ifdef TMOG_MODERN
+        case C_TTY: text = zombie ? "-" : r->tty_name; break;
+#else
         case C_TTY: text = zombie ? "-" : tty_label(r); break;
+#endif
         case C_FD:
             if (r->fds < 0) text = "-";
             else line_number(&cell, r->fds, 0);
