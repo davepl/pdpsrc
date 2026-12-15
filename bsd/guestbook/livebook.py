@@ -159,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
             "Content-Length":str(len(body)),
             "Cache-Control":"private, no-store, max-age=0",
             "X-Content-Type-Options":"nosniff",
-            "Referrer-Policy":"no-referrer",
+            "Referrer-Policy":"same-origin",
             "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; img-src https://pdp1173.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
         }.items():
             self.send_header(k,v)
@@ -273,7 +273,9 @@ class Handler(BaseHTTPRequestHandler):
                 visitor=self.visitor()
                 if (self.headers.get("Origin") != DOMAIN or not visitor
                     or not hmac.compare_digest(proof,self.token("visitor",visitor).encode())):
-                    return self.send(403)
+                    return self.send(403,page("Please reload the guestbook",
+                        '<p>Open a fresh <a href="/guestbook/">guestbook form</a> and try again. '
+                        'Your browser must allow site cookies.</p>'))
                 name,body=clean(v["name"],v["body"])
                 # The proxy overwrites the soft client rate-limit key.
                 # Per-browser and global limits still apply if a client address cannot be relied on.
