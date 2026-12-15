@@ -1,0 +1,14 @@
+[Unit]
+Description=Private PDP-11 guestbook moderation preview
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/lib/pdp-guestbook/guestbook.py serve
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

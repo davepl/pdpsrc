@@ -1,0 +1,5 @@
+
+# Private read-only guestbook for the ubvmdell moderation preview.
+if [ "$INET" = YES -a -x /usr/dave/guestbook-private/guestbookd ]; then
+        /bin/su dave -c 'exec /usr/dave/guestbook-private/guestbookd 8097 192.168.0.107 /usr/dave/guestbook-private/index.html' </dev/null >/dev/console 2>&1 &
+fi
