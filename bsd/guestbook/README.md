@@ -38,3 +38,9 @@ authenticated encryption all the way to a private admin endpoint.
 Run `python3 -m unittest` on the modern host; run `make guestbookd publisher`
 for the native programs. `guestbook.py serve` and its systemd unit are the
 original private preview and should not be run alongside the live service.
+
+Optional owner-specific moderation rules belong in the private state file
+`review-policy.json`, not the repository. It has a `prompt` string and a
+`hold_patterns` array of case-insensitive regular expressions. The model
+still reviews each accepted post; an explicit match can only send it to
+private review, not delete it. Restart the worker after changing this file.

@@ -60,11 +60,11 @@ def clean(name, body):
     return name, body
 
 
-def classify(key, name, body):
+def classify(key, name, body, extra_policy=''):
     def ask(which):
         port, model = MODELS[which]
         cfg = dict(model=model, temperature=0, max_tokens=16,
-                   messages=[dict(role="system", content=POLICY),
+                   messages=[dict(role="system", content=POLICY + ("\n" + extra_policy if extra_policy else "")),
                              dict(role="user", content=json.dumps(dict(name=name, message=body)))],
                    chat_template_kwargs={"enable_thinking": False})
         req = urllib.request.Request("http://127.0.0.1:%d/v1/chat/completions" % port,

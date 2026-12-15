@@ -47,6 +47,17 @@ class LiveTests(unittest.TestCase):
         self.assertNotIn(b"Delete single",raw)
         self.assertNotIn(b"Delete same visitor",raw)
 
+    def test_owner_review_rule_overrides_model_pass(self):
+        import re
+        self.assertTrue(app.submit("a","Ada","Example subject","client-a"))
+        with patch.object(app,"classify",return_value="PASS / NOT USED") as model:
+            self.assertTrue(app.moderate("key","Hold this subject.",(re.compile("Example subject"),)))
+            model.assert_called_once()
+        with app.connect() as con:
+            state,verdict=con.execute("select state,verdict from entries").fetchone()
+        self.assertEqual((state,verdict),("pending","OWNER REVIEW / PASS / NOT USED"))
+        self.assertNotIn(b"Example subject",app.desired())
+
     def test_rate_limit_is_per_visitor_even_if_client_changes(self):
         self.assertTrue(app.submit("a","Ada","First","a",now=100))
         self.assertTrue(app.submit("a","Ada","Second","b",now=101))

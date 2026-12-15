@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import html
 import http.cookies
+import json
 import os
 import re
 import secrets
@@ -65,12 +66,23 @@ def submit(visitor,name,message,source,now=None):
     return True
 
 
-def moderate(model_key):
+def load_review_policy(path):
+    if not path.exists():
+        return "", ()
+    cfg = json.loads(path.read_text())
+    return cfg["prompt"], tuple(re.compile(p, re.IGNORECASE) for p in cfg["hold_patterns"])
+
+
+def moderate(model_key, extra_policy="", hold_patterns=()):
     with connect() as con:
         row = con.execute("select id,name,body from entries where state='queued' order by id limit 1").fetchone()
     if not row:
         return False
-    verdict = classify(model_key,row[1],row[2])
+    verdict = (classify(model_key,row[1],row[2], extra_policy)
+               if extra_policy else classify(model_key,row[1],row[2]))
+    text = row[1] + "\n" + row[2]
+    if any(pattern.search(text) for pattern in hold_patterns):
+        verdict = "OWNER REVIEW / " + verdict
     with connect() as con:
         con.execute("update entries set verdict=?,state=? where id=? and state='queued'",
                     (verdict,"approved" if verdict == "PASS / NOT USED" else "pending",row[0]))
@@ -111,7 +123,7 @@ def push_data(key,data):
                 raise OSError("publisher did not acknowledge snapshot")
 
 
-def worker(model_key,publish_key):
+def worker(model_key,publish_key,policy):
     last = None
     global verified
     while True:
@@ -132,7 +144,7 @@ def worker(model_key,publish_key):
         except (OSError, ValueError):
             pass  # On mismatch the public reader fails closed; retry below.
         try:
-            waiting = moderate(model_key)
+            waiting = moderate(model_key,*policy)
         except sqlite3.Error:
             waiting = False
         time.sleep(.25 if waiting else 1)
@@ -297,6 +309,7 @@ def main():
     edge=(STATE/"edge.key").read_text().strip()
     publisher=(STATE/"publish.key").read_text().strip()
     model=(Path.home()/".config/llama-coding/api-key").read_text().splitlines()[0].strip()
+    policy=load_review_policy(STATE/"review-policy.json")
     addr=STATE/"live-admin.sock"
     if addr.exists():
         s=socket.socket(socket.AF_UNIX)
@@ -313,7 +326,7 @@ def main():
             s.private=s is admin
             s.tokens,s.edge_key=token,edge
         threading.Thread(target=admin.serve_forever,daemon=True).start()
-        threading.Thread(target=worker,args=(model,publisher),daemon=True).start()
+        threading.Thread(target=worker,args=(model,publisher,policy),daemon=True).start()
         public.serve_forever()
 
 
