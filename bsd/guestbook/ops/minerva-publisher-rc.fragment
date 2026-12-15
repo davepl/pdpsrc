@@ -1,0 +1,5 @@
+
+# Authenticated snapshot writer for the private ubvmdell guestbook service.
+if [ "$INET" = YES -a -x /usr/dave/guestbook-private/publisher ]; then
+        /bin/su dave -c 'umask 077; exec /usr/dave/guestbook-private/publisher 192.168.0.107 /usr/dave/guestbook-private/publish.key /usr/dave/guestbook-private/index.html' </dev/null >/dev/console 2>&1 &
+fi

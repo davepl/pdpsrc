@@ -33,14 +33,20 @@ CSS = """<style>body{max-width:44rem;margin:2rem auto;padding:0 1rem;
 font:1rem/1.55 system-ui;background:#faf8f1;color:#202528}
 h1{font-family:monospace}textarea{width:100%;min-height:6em}
 article{border-top:1px solid #a4a49a;padding:.7rem 0;overflow-wrap:anywhere}
-pre{white-space:pre-wrap;font:inherit}button,input,textarea{font:inherit}</style>"""
+pre{white-space:pre-wrap;font:inherit}.sponsor{margin-bottom:1.4rem}.sponsor small{display:block;color:#525957;margin-bottom:.35rem}.sponsor img{display:block;width:100%;height:auto;border-radius:.35rem}button,input,textarea{font:inherit}</style>"""
 
 
-def page(title, body):
+SPONSOR = ('<header class="sponsor"><small>Sponsored By:</small>'
+           '<a href="https://tmog.org/" rel="sponsored"><img '
+           'src="https://pdp1173.com/tmog-banner-v2.jpg" width="1440" height="480" '
+           'alt="TMOG: Professional instrumentation for Windows, Mac, and Linux"></a></header>')
+
+
+def page(title, body, sponsor=False):
     return ('<!doctype html><html lang="en"><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<title>' + html.escape(title) + '</title>' + CSS + '<main>'
-            '<h1>' + html.escape(title) + '</h1>' + body + '</main></html>').encode()
+            '<title>' + html.escape(title) + '</title>' + CSS + '<main>' +
+            (SPONSOR if sponsor else '') + '<h1>' + html.escape(title) + '</h1>' + body + '</main></html>').encode()
 
 
 def clean(name, body):
@@ -94,7 +100,7 @@ def snapshot(con):
         rows.append("<article><b>%s</b> · %s<pre>%s</pre></article>" %
                     tuple(map(html.escape,(name,date,body))))
     return page("Dave’s Garage Guestbook", "<p>Served by Minerva, a PDP-11 running 2.11BSD.</p>"
-                + ("".join(rows) or "<p>No messages yet.</p>"))
+                + ("".join(rows) or "<p>No messages yet.</p>"), sponsor=True)
 
 
 class Preview(HTTPServer):

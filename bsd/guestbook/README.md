@@ -1,46 +1,40 @@
 # Minerva guestbook
-Private, manual-publish guestbook for 2.11BSD and a modern Linux helper.
+Public guestbook at https://davepl.com/guestbook/, with the original TMOG
+banner from pdp1173.com. The public front end and moderation queue run on
+ubvmdell. Minerva (2.11BSD) stores and serves the approved HTML snapshot.
 
-- `guestbookd`: on Minerva, compile with plain `make`. It serves a single
-  approved HTML snapshot from outside the main web root, read-only, to a
-  specified IPv4 peer. Run as an ordinary user; keep the port off public routes.
-- `guestbook.py`: on ubvmdell, serves a private moderation interface over a
-  mode-0600 Unix socket. No public registration, uploads, links, or replies.
-  Qwen screens submissions; GLM gives a second opinion on HOLD/BLOCK. A model
-  verdict is advisory. Timeouts and malformed answers are unavailable, and
-  everything stays pending until an operator reviews it. Approval alone does
-  not publish to Minerva.
-- `ops/pdp-guestbook-preview.service`: install as a systemd user unit on the
-  moderation machine. The code lives in ~/.local/lib/pdp-guestbook and the
-  database/socket live in ~/.local/state/pdp-guestbook. Do not import those
-  files into Git. It uses the existing private local model credential file
-  and does not contain, transmit to the browser, or log any key.
+- `guestbookd` is the peer-restricted Minerva read origin. `publisher` is a
+  separate peer- and credential-restricted writer with a fixed output file,
+  capped transfers, and atomic rename. Neither is routed from the internet.
+  Plain TCP publishing is restricted to the trusted vintage LAN.
+- `livebook.py` enqueues each accepted post, runs the existing Qwen model,
+  and consults GLM for additional context on a Qwen hold/block. Only a clear
+  Qwen pass auto-publishes. All other verdicts, timeouts and failures are held
+  for review. The model cannot write or invoke tools. The public book shows
+  the latest 18 approved entries. Stale snapshots are not served.
+- Set up with the supplied systemd user service and native startup fragments.
+  The state directory and keys must be owner-only. Use separate 64-hex
+  publishing and proxy credentials; do not commit them. Only the public
+  intake/read routes go through the edge proxy. The admin server listens
+  on an owner-only Unix socket, with no public route.
+- The public visitor ID is a random same-site browser cookie. Bulk delete
+  uses that ID, not a spoofable display name, and does not claim to identify
+  the same person across browsers or after they clear cookies. Deletion
+  clears stored text and updates the snapshot. Anonymous visitors cannot
+  delete, and the admin bulk operation includes a separate confirmation.
 
-## Use the private preview
-On your Mac, open a terminal:
+## Moderation
+Connect to the home LAN directly or through an authenticated VPN that
+can route to ubvmdell, then run:
 ```sh
 ssh -NT -o ExitOnForwardFailure=yes \
-  -L 127.0.0.1:8787:/home/dave/.local/state/pdp-guestbook/preview.sock \
+  -L 127.0.0.1:8787:/home/dave/.local/state/pdp-guestbook/live-admin.sock \
   dave@192.168.0.107
 ```
-Open http://127.0.0.1:8787/ while the tunnel runs. Enter a test message, review
-the verdict, then approve or remove it. The link to read the book fetches
-directly from Minerva (no cache or fallback to unapproved data).
+Open http://127.0.0.1:8787/. A public browser login is intentionally not
+enabled on the existing HTTP origin path. The remote solution must preserve
+authenticated encryption all the way to a private admin endpoint.
 
-## Publish or remove a reviewed post from the private book
-On ubvmdell, run:
-```sh
-python3 ~/.local/lib/pdp-guestbook/guestbook.py publish --user root --path /usr/dave/guestbook-private/index.html
-```
-It prompts for authorized Minerva FTP credentials interactively and uses a
-temporary upload plus rename. Match the published book to what you approved,
-or approve/remove and publish again. FTP is plaintext on the trusted LAN;
-never expose it to the internet or store its password in the repo or service.
-The code can also export the snapshot to stdout for a different transfer method.
-
-## Scope
-Public davepl.com routing is unchanged. Before public submissions, add an
-edge rate limit and abuse controls, establish review/retention and takedown
-procedures, and set a policy and benchmark the actual deployed classifiers
-on representative examples. Keep the preview socket and admin UI off public
-routes. No automatic publishing is enabled.
+Run `python3 -m unittest` on the modern host; run `make guestbookd publisher`
+for the native programs. `guestbook.py serve` and its systemd unit are the
+original private preview and should not be run alongside the live service.
