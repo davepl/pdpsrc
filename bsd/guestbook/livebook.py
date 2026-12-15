@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Public guestbook intake and private operator UI. Run behind the davepl.com edge."""
+from contextlib import closing, contextmanager
 import hashlib
 import hmac
 import html
@@ -30,8 +31,10 @@ MAX = 64000
 verified = (None, 0)
 
 
+@contextmanager
 def connect():
-    return db(DATABASE)
+    with closing(db(DATABASE)) as con, con:
+        yield con
 
 
 def init():
