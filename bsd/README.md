@@ -17,7 +17,8 @@ command from the repository root delegates to this directory.
 
 The build includes the 2.9BSD sieve, MACRO11 tools and assembly sample,
 native assembly sieve and attention program, both BASIC interpreters,
-bug demonstrations, both Dhrystone versions, HTTP servers, menu, MQTT,
+bug demonstrations, both Dhrystone versions, HTTP servers, menu,
+the [MNIST digit classifier](mnist/README.md), MQTT,
 novi, rz/sz and transfer utilities, the read-only RA seek exerciser, the SMB2 file server, screen demonstrations, sieves, the native
 socket client and diagnostics, sudo, tmog, wget, and the web helpers. The
 MACRO11 sample produces a bare-metal image; building it does not run it.
@@ -38,8 +39,8 @@ The shared `pdp11_unistd.h` supplies native system-call declarations on PDP
 installations whose system `unistd.h` refers to a missing `stdint.h`; modern
 hosts continue to use their system header.
 
-Focused checks are available with `make smoke` in `MACRO11`, `make test` in
-`bsdbasic`, and `make test` in `socket`.
+Focused checks are available with `make smoke` in `MACRO11`, `make check` in
+`mnist`, and `make test` in `bsdbasic` and `socket`.
 
 To rebuild one project, use its own directory, or select it explicitly:
 
