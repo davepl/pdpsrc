@@ -2,7 +2,7 @@
 
 The public page is <https://pdp1173.com/pdp-ai.html> (`/pdp-ai` redirects there).
 Its title and assistant name are **PDP-Gary**.
-The green terminal UI includes streaming replies, per-tab conversation history,
+The green terminal UI includes safety-reviewed replies, per-tab conversation history,
 Stop and New conversation controls, and a compact mobile layout. Gary's persona
 is a grumpy UNIX wizard who gives practical answers using traditional tools,
 with occasional UNIX evangelism and accurately qualified Linux/kernel jokes.
@@ -80,11 +80,15 @@ If the saved mode is not `auto`, use `pdp-backend auto`. Do not force `26` or
 
 ## Restore the AI bridge on ubvmdell
 
-The bridge uses Python 3's standard library. Copy `pdp-ai/server.py` to
+The bridge uses Python 3's standard library. Copy the canonical `proxy/ai-bridge.py` (identical to `pdp-ai/server.py`) to
 `~/.local/share/pdp-ai/server.py` and `pdp-ai/pdp-ai.service` to
 `~/.config/systemd/user/pdp-ai.service`, as `dave` on ubvmdell. Create those
-directories if absent. The existing llama-coding user service must provide
-the `qwen3.8-flash-next` model on port 8080. The unit binds the bridge to
+directories if absent. The production llama-coding user service provides GLM-5.3-Flash on port 8080.
+Set `PDP_AI_MODEL=glm-5.3-flash` and preserve the deployed system-prompt override.
+The independent Qwen moderation service is on the private Docker bridge
+`http://172.17.0.1:8081` (alias `qwen3-30b-a3b-instruct-2507`); configure
+`PDP_AI_MODERATION_UPSTREAM`, `PDP_AI_MODERATION_MODEL` and
+`PDP_AI_MODERATION_KEY` if this changes. Do not expose either endpoint publicly. The unit binds the bridge to
 `192.168.0.107`, and the bridge uses port 8091 by default.
 
 Preserve these private credential files outside Git:
@@ -147,3 +151,76 @@ controlled test, mark the active VCL's `.pdp29` backend `sick`, check `.26`,
 then immediately restore its admin health to `auto` and check recovery.
 Always arrange restoration in a `finally` handler; do not stop either PDP.
 The September 23 live checks are recorded in `deployments/2026-09-23-unix-gary.md`.
+
+
+## AI safety protocol (RCW 19.440, effective January 1, 2027)
+
+Treat this public character chat conservatively as an AI companion, including
+possible minor visitors. The [enrolled law](https://lawfilesext.leg.wa.gov/Biennium/2025-26/Htm/Bills/Session%20Laws/House/2225-S.SL.htm)
+requires identity notices on entry and every three hours (every hour for
+known minors), safeguards for minors, crisis detection/referral and prevention
+of harmful generated content, plus public protocol and annual referral counts.
+The persistent, prominent browser notice is refreshed every hour for everyone.
+An old frontend without protocol version 2 cannot generate an answer.
+Server-side instructions override the fictional persona; a separate Qwen
+classifier checks inputs including recent conversation context and the entire
+GLM draft before release. Deterministic high-confidence crisis detection
+returns a fixed compassionate response immediately, including 988 (US/Canada)
+and emergency resources. Inappropriate relationship/sexual/identity content
+is blocked for all visitors. A moderation timeout, invalid classification,
+or unavailable service never releases an unreviewed model answer. This means
+true token streaming is intentionally withheld until after the safety review.
+Automated detection cannot guarantee perfect classification.
+
+Only aggregate annual referral counts are persisted in
+`~/.local/state/pdp-ai/safety.sqlite3` (Pacific calendar year), with the
+tracking start date; there is no prompt/answer/IP collection in the counter.
+A referral is counted when issuing a fixed referral response, including a
+model/check failure that supplies crisis resources. Static general notices and
+isolated synthetic tests are not counted. The `/pdp-ai-api/safety` endpoint
+publishes prior calendar year, count, tracking start, and completeness.
+Do not manufacture counts from before tracking started; disclose the gap.
+Maintain backups of the counter separately from the source code, do not
+replace it with a test database, and monitor counter write failures and
+moderation service health. If no working safety protocol can be maintained,
+disable public chat rather than falling back to unrestricted generation.
+
+The ordinary bridge regression tests now exercise the version gate, fixed
+crisis response, independent classification, unsafe draft suppression,
+fail-closed behavior and counter persistence. Use a separate temporary
+database for synthetic end-to-end tests with the actual models; never add
+synthetic referrals to the production report. Live deployment does not
+constitute a legal opinion or a guarantee against model failure.
+
+
+### Temporary origin pin when one PDP is offline
+
+If a PDP is unavailable during safety-related HTML deployment, it must not
+automatically serve an older chat page on recovery. Version 2 is enforced by
+the bridge as a second protection. On December 31, `.29` was unreachable;
+only the chat HTML route was temporarily pinned to `.26` using this block
+in the live `/etc/caddy/pdp-gary-route.caddy` file (all other paths continue
+normal automatic Varnish failover):
+
+```
+# BEGIN PDP-Gary temporary safety origin
+handle /pdp-ai.html {
+    rewrite * /pdp-ai.html?
+    header Cache-Control "no-store, no-transform"
+    reverse_proxy 192.168.1.26:80 {
+        header_up Host {http.request.host}
+        transport http {
+            dial_timeout 3s
+            response_header_timeout 10s
+        }
+    }
+}
+# END PDP-Gary temporary safety origin
+```
+
+Once .29 returns, publish the same current HTML/assets to it using
+`deploy-chat.py`, verify HTTP bytes on both, then replace only the temporary
+block with the standard page matcher/header/rewrite from
+`config/pdp-gary-route.caddy`. Back up the live config first, validate and
+reload Caddy, ban only the cached chat HTML in Varnish and verify both public
+hostnames plus the version-2 API. Do not switch the PDPs' general failover mode.
