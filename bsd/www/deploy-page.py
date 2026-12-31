@@ -28,7 +28,7 @@ SOURCE_FILES = (
     'archive/gary/gary-original-v2.png',
     'site/pdp-ai.html', 'site/gary-green-v2.jpg',
     'site/pdp-gary-preview-v2.jpg', 'site/pdp-gary-favicon-v3.png',
-    'site/pdp-gary-apple-touch-icon-v3.png', 'tests/gary-visitors.js',
+    'site/pdp-gary-apple-touch-icon-v3.png', 'tests/gary-visitors.js', 'tests/gary-safety-stats.js',
     'tests/gary-counter.py', 'proxy/visitor-service.py',
     'config/pdp-gary-route.caddy', 'config/README.varnish.md', 'README.visitors',
     'site/glass-tty-vt220-v1.woff2', 'archive/glasstty/Glass_TTY_VT220.ttf',

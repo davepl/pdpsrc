@@ -224,3 +224,8 @@ block with the standard page matcher/header/rewrite from
 `config/pdp-gary-route.caddy`. Back up the live config first, validate and
 reload Caddy, ban only the cached chat HTML in Varnish and verify both public
 hostnames plus the version-2 API. Do not switch the PDPs' general failover mode.
+
+The browser refreshes the prior-year disclosure every five minutes while visible,
+with an immediate refresh at the Pacific year boundary and on returning to the
+page when due. Test the year rollover and throttling with
+`node tests/gary-safety-stats.js`.

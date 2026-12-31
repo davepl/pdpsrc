@@ -180,7 +180,8 @@ var publicHosts=['pdp1173.com','www.pdp1173.com','davepl.dyndns.org'];
 var api=(publicHosts.indexOf(location.hostname)>=0?'':'https://pdp1173.com')+'/pdp-ai-api';
 var key='pdp-ai-chat-v1',messages=[],busy=false,controller=null,version=0;
 var fence=String.fromCharCode(96).repeat(3);
-var lastNotice=0;
+var lastNotice=0,lastStatsFetch=null,lastStatsYear=null,statsBusy=false;
+var safetyYearFormat=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',year:'numeric'});
 function refreshDisclosure(force){
   var now=Date.now();
   if(force||now-lastNotice>=60*60*1000){
@@ -189,16 +190,28 @@ function refreshDisclosure(force){
     $('ai-reminder').setAttribute('aria-label','PDP-Gary is an AI-generated fictional character, not a human. Notice renewed.');
   }
 }
+function refreshReferralStats(){
+  var now=Date.now(),year=safetyYearFormat.format(new Date(now));
+  if(document.hidden||statsBusy||(lastStatsYear===year&&lastStatsFetch!==null&&now-lastStatsFetch<5*60*1000))return;
+  // The server supplies the report year; the Pacific year is only a refresh trigger.
+  // A tab left open at midnight updates promptly, even within the ordinary throttle.
+  lastStatsFetch=now;lastStatsYear=year;statsBusy=true;
+  fetch(api+'/safety',{cache:'no-store',credentials:'omit'}).then(function(r){if(!r.ok)throw new Error('unavailable');return r.json();}).then(function(stats){
+    if(!Number.isInteger(stats.year)||(stats.count!==null&&(!Number.isInteger(stats.count)||stats.count<0))||typeof stats.tracking_started!=='string')throw new Error('invalid');
+    var text=stats.count===null?'No recorded count for '+stats.year+' (tracking began '+stats.tracking_started+').':
+      stats.year+': '+Number(stats.count).toLocaleString('en-US')+' recorded crisis referral responses.';
+    if(stats.count!==null&&!stats.complete_year)text+=' Tracking began '+stats.tracking_started+'; earlier counts are unavailable.';
+    $('referral-count').textContent=text;
+  }).catch(function(){$('referral-count').textContent='Prior-year referral statistics are temporarily unavailable.';}).finally(function(){statsBusy=false;});
+}
+function refreshSafetyNotice(){
+  if(!document.hidden){refreshDisclosure(false);refreshReferralStats();}
+}
 refreshDisclosure(true);
-setInterval(function(){if(!document.hidden)refreshDisclosure(false);},30000);
-document.addEventListener('visibilitychange',function(){if(!document.hidden)refreshDisclosure(false);});
-fetch(api+'/safety',{cache:'no-store',credentials:'omit'}).then(function(r){if(!r.ok)throw new Error('unavailable');return r.json();}).then(function(stats){
-  if(!Number.isInteger(stats.year)||typeof stats.tracking_started!=='string')throw new Error('invalid');
-  var text=stats.count===null?'No recorded count for '+stats.year+' (tracking began '+stats.tracking_started+').':
-    stats.year+': '+Number(stats.count).toLocaleString('en-US')+' recorded crisis referral responses.';
-  if(stats.count!==null&&!stats.complete_year)text+=' Tracking began '+stats.tracking_started+'; earlier counts are unavailable.';
-  $('referral-count').textContent=text;
-}).catch(function(){$('referral-count').textContent='Prior-year referral statistics are temporarily unavailable.';});
+refreshReferralStats();
+setInterval(refreshSafetyNotice,30000);
+document.addEventListener('visibilitychange',refreshSafetyNotice);
+window.addEventListener('pageshow',refreshSafetyNotice);
 
 try{var saved=JSON.parse(sessionStorage.getItem(key)||'[]');if(Array.isArray(saved))messages=saved.filter(function(m){return m&&['user','assistant'].indexOf(m.role)>=0&&typeof m.text==='string'&&m.text.length<=16000;}).slice(-100);}catch(e){}
 function save(){try{sessionStorage.setItem(key,JSON.stringify(messages.slice(-100)));}catch(e){}}

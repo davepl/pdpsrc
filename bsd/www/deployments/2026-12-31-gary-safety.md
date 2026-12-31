@@ -31,3 +31,14 @@ of legal coverage or compliance.
 - Follow-up: when .29 is online, publish the current HTML there, verify both
   nodes, replace the temporary chat-only pin with the standard noncached
   page matcher in the Caddy route and verify the public page and bridge.
+
+## Same-day follow-up: annual report refresh
+
+Added a throttled five-minute report refresh for visible tabs and an immediate
+refresh on Pacific year rollover (including when a tab returns to the
+foreground). Server remains the authority for report year and count. Mocked
+rollover, visibility, retry and single-in-flight tests passed along with
+existing visitor and 12 bridge regression tests. Published to .26; public
+HTTPS returned the exact updated HTML SHA256
+`0f32cfdf72754601a1f3927c5aac5fc2fd172da0cd5e01c1cb9604bf9b02532d`.
+No production model or referral counter changes.
