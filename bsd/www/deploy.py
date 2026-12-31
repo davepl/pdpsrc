@@ -40,7 +40,7 @@ FILES = (
     "archive/gary/gary-original-v2.png",
     "site/pdp-ai.html", "site/gary-green-v2.jpg", "site/pdp-gary-preview-v2.jpg",
     "site/pdp-gary-favicon-v3.png", "site/pdp-gary-apple-touch-icon-v3.png",
-    "tests/gary-visitors.js", "tests/gary-counter.py", "config/pdp-gary-route.caddy",
+    "tests/gary-visitors.js", "tests/gary-safety-stats.js", "tests/gary-counter.py", "config/pdp-gary-route.caddy",
     "site/glass-tty-vt220-v1.woff2", "archive/glasstty/Glass_TTY_VT220.ttf",
     "archive/glasstty/LICENSE", "archive/glasstty/UPSTREAM.md",
     "proxy/ai-bridge.py", "proxy/gary-system-prompt.txt",
